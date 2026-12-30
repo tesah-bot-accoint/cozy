@@ -1,7 +1,7 @@
 import type { Editor, Tool } from './editor.ts';
 
 const HINTS: Record<Tool, string> = {
-  build: 'Drag to draw a wall, close a loop to get a roof. Right-drag turns the board, scroll zooms.',
+  build: 'Drag to draw walls. Click one low for a door, higher for a window. Right-drag to turn.',
   move: 'Drag a wall to slide or bend it. Grab a corner to move just that.',
   erase: 'Click a wall to take it down.',
 };
@@ -28,5 +28,6 @@ export function buildUi(editor: Editor) {
     undo.disabled = !editor.history.canUndo; redo.disabled = !editor.history.canRedo; clear.disabled = !editor.doc.walls.length;
     hint.textContent = HINTS[editor.tool];
   };
+  editor.onNote = (text) => { hint.textContent = text; };
   editor.onChange();
 }

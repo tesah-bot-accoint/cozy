@@ -5,6 +5,7 @@ import type { TileMesh, World } from '../core/world.ts';
 import { STRIDE } from '../core/stones.ts';
 import { WORLD_RADIUS } from '../core/constants.ts';
 import { stoneMaterial } from './materials.ts';
+import { OpeningLayer } from './openings.ts';
 import { RoofLayer } from './roofs.ts';
 
 /** The meshes of one World. Worlds waiting in the pool keep theirs, hidden. */
@@ -12,6 +13,7 @@ class Layer {
   readonly group = new THREE.Group();
   readonly stones = new Map<number, THREE.Mesh>();
   readonly roofs = new RoofLayer(this.group);
+  readonly openings = new OpeningLayer(this.group);
 }
 
 const HAZE = new THREE.Color('#d8cfe0');
@@ -105,6 +107,7 @@ export class View {
     const news = world.takeNews();
     for (const t of news.tiles) this.stoneTile(layer, t, world.meshes.get(t));
     if (news.roofs) layer.roofs.show(world.roofs());
+    if (news.openings) layer.openings.show(world.openings());
     this.redraw();
   }
 

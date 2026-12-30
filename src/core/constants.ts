@@ -12,9 +12,10 @@ export const GAP = 0.0095;
 export const MIN_SEED = 0.4;
 /**
  * Half size of the box a stone can never leave, measured from its seed. Any point of a wall is at
- * most half a seed spacing (0.5) + MIN_SEED + HALF from a seed that counts, so this must be >= 1.15.
+ * most half a seed spacing (0.5, or 0.6 beside an opening) + MIN_SEED + HALF from a seed that
+ * counts, so this must be >= 1.25.
  */
-export const REACH = 1.2;
+export const REACH = 1.3;
 export const WORLD_RADIUS = 38;
 /** Mesh and room tiles. */
 export const TILE = 5;

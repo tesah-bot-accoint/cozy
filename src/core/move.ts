@@ -105,5 +105,22 @@ export function dragWall(doc: Doc, id: number, s: number, dx: number, dz: number
     if (tidy.length < (o.closed ? 3 : 2) || pathLength(tidy, o.closed) < 0.4) { ok = false; return o; }
     return { ...o, pts: tidy };
   });
-  return ok ? { ...doc, walls } : doc;
+  if (!ok) return doc;
+  // Windows and doors keep their place on the side they are in.
+  const openings = doc.openings.map((o) => {
+    const p = changed.get(o.wall), i = p ? doc.walls.findIndex((q) => q.id === o.wall) : -1;
+    if (!p || walls[i] === doc.walls[i]) return o;
+    const old = doc.walls[i], n = old.pts.length;
+    let k = 0, at = 0, l = 0;
+    for (; k < n; k++) {
+      const a = old.pts[k], b = old.pts[(k + 1) % n];
+      l = len(b[0] - a[0], b[1] - a[1]);
+      if (o.s <= at + l || k === (old.closed ? n - 1 : n - 2)) break;
+      at += l;
+    }
+    const t = l ? Math.max(0, Math.min(1, (o.s - at) / l)) : 0, a = p[k], b = p[(k + 1) % n];
+    const q = nearestOnPath(walls[i].pts, old.closed, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+    return Math.abs(q.s - o.s) < 5e-4 ? o : { ...o, s: Math.round(q.s * 1000) / 1000 };
+  });
+  return { ...doc, walls, openings };
 }

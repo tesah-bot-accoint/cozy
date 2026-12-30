@@ -6,7 +6,7 @@ Read this first, then continue from the first feature that is not DONE.
 |---|---------|--------|--------|-------|
 | 1 | Walls | review 1 fixed, needs review 2 | 8 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
 | 2 | Roofs | built, needs breaker review | 5 | `tests/roofs.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | not started | 0 | |
+| 3 | Windows and doors | built, needs breaker review | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
 | 4 | Plants | not started | 0 | |
 | 5 | Save and undo | not started | 0 | |
 
@@ -35,8 +35,11 @@ Round 1: rooms found on a 10 cm grid, outlines traced from the walls, roofs buil
 Rounds 2-3: step-by-step differed from all-at-once (a room looked at walls outside its tiles; a fallback was cached under the wrong key).
 Round 4: speed. Round 5: tiles poked over hips and ridges; each row now fits its trapezoid.
 
-## State at the last commit
-Work was interrupted during a full test run, so that run is unconfirmed. Next: run everything, then breaker review of walls and roofs, then feature 3.
+### 3. Windows and doors
+Round 1: openings cut out of finished stone outlines. Round 2: a spot was tested before rounding and stored after it, so it could be a hair too close to a crossing; now rounded first. Round 3: clicking, door and window models.
+
+## Next
+Breaker review of walls and roofs is running, then one for windows and doors. Feature 4 is being built meanwhile.
 
 ## Open issue
 With 200 sections, walls of ordinary length take up to about 15 ms per edit. A single 50-90 m wall takes 35-70 ms in total, in slices under 16 ms. That total is over the 16 ms limit.
@@ -53,3 +56,6 @@ With 200 sections, walls of ordinary length take up to about 15 ms per edit. A s
 - Every enclosed space gets a roof; houses whose eaves would touch share one. Garden walls stay open to the sky.
 - Slits narrower than about 14 cm count as closed when looking for loops.
 - Added a Move tool (M): drag a side, corner or curve; joined walls follow.
+- In Build mode a click low on a wall cuts a door, higher up a window; clicking an opening removes it. If the exact spot has no room, the nearest one within 1.6 m is used.
+- An opening whose wall is crossed by a later wall is bricked up, and comes back when that wall goes.
+- Clicks on a roof never cut the wall hidden under it.

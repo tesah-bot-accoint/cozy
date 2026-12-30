@@ -1,10 +1,10 @@
 // Mouse and keyboard to document edits.
-import { addWall, emptyDoc, removeWall, type Doc, type Pt } from '../core/doc.ts';
+import { addOpening, addWall, emptyDoc, removeOpening, removeWall, type Doc, type Pt } from '../core/doc.ts';
 import { strokeToPath } from '../core/stroke.ts';
 import { dragWall } from '../core/move.ts';
 import { WorldPool } from '../core/pool.ts';
 import { warmUp } from '../core/warmup.ts';
-import { HALF, WALL_HEIGHT } from '../core/constants.ts';
+import { COURSE_Y, HALF, WALL_HEIGHT } from '../core/constants.ts';
 import type { View } from '../render/view.ts';
 import { History } from './history.ts';
 
@@ -29,6 +29,8 @@ export class Editor {
   lastEditMs = 0;
   longestSliceMs = 0;
   onChange = () => {};
+  /** Something the player should know, such as why a click did nothing. */
+  onNote = (_: string) => {};
   private g: Gesture | null = null;
   private pending: PointerEvent | null = null;
 
@@ -77,7 +79,7 @@ export class Editor {
   commit(doc: Doc, since?: number) { this.history.push(doc); this.show(this.doc, since); this.onChange(); }
   undo() { this.cancel(); this.show(this.history.undo()); this.onChange(); }
   redo() { this.cancel(); this.show(this.history.redo()); this.onChange(); }
-  clear() { this.cancel(); if (this.doc.walls.length) this.commit({ ...this.doc, walls: [] }); }
+  clear() { this.cancel(); if (this.doc.walls.length) this.commit({ ...this.doc, walls: [], openings: [] }); }
   setTool(t: Tool) { this.cancel(); this.tool = t; this.onChange(); }
 
   /** First point where the pointer's ray enters a wall. */
@@ -93,6 +95,30 @@ export class Editor {
       t += flat > 1e-6 ? Math.max(0.004, gap / flat) : end;
     }
     return null;
+  }
+
+  /** Is there roof between the eye and this distance along the pointer's ray? */
+  private behindRoof(clientX: number, clientY: number, hit: Hit): boolean {
+    const { origin: o, direction: d } = this.view.rayAt(clientX, clientY), far = Math.hypot(hit.x - o.x, hit.y - o.y, hit.z - o.z) - 0.05;
+    for (const { surface: { v, i } } of this.world.roofs()) for (let k = 0; k < i.length; k += 3) {
+      const a = i[k] * 3, b = i[k + 1] * 3, c = i[k + 2] * 3;
+      const ex = v[b] - v[a], ey = v[b + 1] - v[a + 1], ez = v[b + 2] - v[a + 2], fx = v[c] - v[a], fy = v[c + 1] - v[a + 1], fz = v[c + 2] - v[a + 2];
+      const px = d.y * fz - d.z * fy, py = d.z * fx - d.x * fz, pz = d.x * fy - d.y * fx, det = ex * px + ey * py + ez * pz;
+      if (Math.abs(det) < 1e-9) continue;
+      const tx = o.x - v[a], ty = o.y - v[a + 1], tz = o.z - v[a + 2], u = (tx * px + ty * py + tz * pz) / det;
+      const qx = ty * ez - tz * ey, qy = tz * ex - tx * ez, qz = tx * ey - ty * ex, w = (d.x * qx + d.y * qy + d.z * qz) / det, t = (fx * qx + fy * qy + fz * qz) / det;
+      if (u >= 0 && w >= 0 && u + w <= 1 && t > 0 && t < far) return true;
+    }
+    return false;
+  }
+
+  /** A click on a wall: cut a door (low) or window (higher), or take out the one that is there. */
+  private click(hit: Hit) {
+    const t = performance.now(), doc = this.doc;
+    const there = this.world.openings().find((o) => o.wall === hit.wall && hit.y > o.y0 && hit.y < o.y1 && Math.abs((hit.x - o.x) * o.tx + (hit.z - o.z) * o.tz) < o.width / 2 && Math.abs((hit.z - o.z) * o.tx - (hit.x - o.x) * o.tz) < 2 * HALF);
+    if (there) { this.commit(removeOpening(doc, there.id), t); return; }
+    const kind = hit.y < COURSE_Y[2] ? 'door' : 'window', next = addOpening(doc, hit.wall, hit.s, kind);
+    if (next === doc) this.onNote(`There is no room for a ${kind} here.`); else this.commit(next, t);
   }
 
   private down(e: PointerEvent) {
@@ -151,6 +177,7 @@ export class Editor {
     if (this.view.canvas.hasPointerCapture(e.pointerId)) this.view.canvas.releasePointerCapture(e.pointerId);
     if (this.tool === 'erase') { if (g.hit) this.commit(removeWall(g.base, g.hit.wall)); }
     else if (g.moved) this.commit(this.result(g), t);
+    else if (this.tool === 'build' && g.hit && !this.behindRoof(g.x, g.y, g.hit)) this.click(g.hit);
   }
 
   cancel() {

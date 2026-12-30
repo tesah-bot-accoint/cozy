@@ -10,6 +10,7 @@ import { COURSES, COURSE_Y, GAP, GRID_HALF, HALF, MIN_SEED, REACH, STONE_LENGTH,
 import { emptyDoc, type Doc, type Wall } from './doc.ts';
 import { clipHalfPlane, cutRegion, distSeg2, inRing, len, ringArea, shortSort, uniteRegions, type Ring } from './geom.ts';
 import { hash } from './rng.ts';
+import { openOpenings, type Opening } from './openings.ts';
 import { NT, Rooms } from './rooms.ts';
 import { Roofs, type Roof } from './roof.ts';
 import { beginPiece, emitStone, endPiece, mergePieces, stoneColor, type Piece, type Stone } from './stones.ts';
@@ -17,11 +18,15 @@ import { beginPiece, emitStone, endPiece, mergePieces, stoneColor, type Piece, t
 interface Seg { uid: number; w: number; i: number; ax: number; az: number; bx: number; bz: number; s: number; capA: boolean; capB: boolean; mark: number }
 interface Seed {
   w: number; c: number; i: number; x: number; z: number;
-  on: boolean; cell: number[]; parts: Part[]; stones: Stone[]; piece: Piece | null; tile: number; mark: number;
+  on: boolean; cell: number[];
+  /** Outline before and after cutting windows and doors. */
+  whole: Part[]; parts: Part[];
+  /** 1: the top can be seen, 2: the underside. */
+  lit: number; stones: Stone[]; piece: Piece | null; tile: number; mark: number;
 }
 /** One connected chunk of a cell after cutting it to the footprint. Shared between seeds, never mutated. */
 interface Part { outer: number[]; holes: number[][]; tags: number[][] }
-interface WallRT { wall: Wall; segs: Seg[]; seeds: Seed[][]; length: number }
+interface WallRT { wall: Wall; segs: Seg[]; seeds: Seed[][]; length: number; /** Openings the seeds were placed around. */ cuts: string }
 export interface TileMesh { v: Float32Array; i: Uint32Array }
 
 const NC = COURSES.length;
@@ -44,6 +49,7 @@ export class World {
   readonly rooms = new Rooms();
   private roofer = new Roofs();
   private roofList: readonly Roof[] = [];
+  private openList: readonly Opening[] = [];
   private stamp = 0;
 
   // ---- queries -------------------------------------------------------------
@@ -54,6 +60,7 @@ export class World {
   }
 
   roofs(): readonly Roof[] { return this.roofList; }
+  openings(): readonly Opening[] { return this.openList; }
 
   /** The wall whose centreline is closest to a point, if one is within r. `skip` ignores one wall. */
   nearestWall(x: number, z: number, r: number, skip = -1): { wall: Wall; s: number; d: number } | null {
@@ -70,8 +77,8 @@ export class World {
   private todo = { low: new Set<Seed>(), high: new Set<Seed>(), tiles: new Set<number>(), ground: new Set<number>(), roofs: false };
   private job: Generator<void> | null = null;
   /** What changed since it was last asked: stone tiles to show again, and whether roofs did. */
-  private news = { tiles: new Set<number>(), roofs: false };
-  takeNews() { const n = this.news; this.news = { tiles: new Set(), roofs: false }; return n; }
+  private news = { tiles: new Set<number>(), roofs: false, openings: false };
+  takeNews() { const n = this.news; this.news = { tiles: new Set(), roofs: false, openings: false }; return n; }
 
   setDoc(doc: Doc) { this.begin(doc); this.run(); }
 
@@ -93,14 +100,22 @@ export class World {
     for (const w of doc.walls) next.add(w.id);
     for (const w of [...this.walls.values()]) if (!next.has(w.wall.id)) this.replaceWall(w, null, segsChanged, seedsIn, seedsOut);
     this.doc = doc;
+    const list = openOpenings(doc), at = new Map<number, Opening[]>();
+    for (const o of list) { const q = at.get(o.wall); if (q) q.push(o); else at.set(o.wall, [o]); }
     for (const w of doc.walls) {
-      const old = this.walls.get(w.id);
-      if (old?.wall !== w) this.replaceWall(old ?? null, w, segsChanged, seedsIn, seedsOut);
+      const old = this.walls.get(w.id), cuts = at.get(w.id) ?? [];
+      if (old?.wall !== w || old.cuts !== cutsKey(cuts)) this.replaceWall(old ?? null, w, segsChanged, seedsIn, seedsOut, cuts);
     }
+    // Openings that came, went or moved.
+    const had = new Map(this.openList.map((o) => [openingKey(o), o])), moved: Opening[] = [];
+    this.openList = list.map((o) => { const k = openingKey(o), p = had.get(k); had.delete(k); if (!p) moved.push(o); return p ?? o; });
+    moved.push(...had.values());
+    if (moved.length) this.news.openings = true;
     for (const s of seedsOut) { this.tileSeeds.get(s.tile)?.delete(s); todo.low.delete(s); todo.high.delete(s); if (s.piece) todo.tiles.add(s.tile); }
     const toggled = this.settleSeeds(seedsIn, seedsOut);
     for (const s of toggled) if (!s.on) { todo.low.delete(s); todo.high.delete(s); todo.tiles.add(s.tile); }
     for (const s of this.dirtySeeds(segsChanged, toggled)) (s.c < LAYOUTS ? todo.low : todo.high).add(s);
+    for (const o of moved) for (let c = 0; c < NC; c++) this.nearSeeds(c, o.x, o.z, REACH + 1, (s) => { if (s.on) (c < LAYOUTS ? todo.low : todo.high).add(s); });
     for (const s of segsChanged) Rooms.tilesOf(s, (t) => todo.ground.add(t));
   }
 
@@ -127,8 +142,8 @@ export class World {
     if (pieces.length) this.meshes.set(t, mergePieces(pieces)); else this.meshes.delete(t);
   }
 
-  private replaceWall(old: WallRT | null, wall: Wall | null, segsChanged: Seg[], seedsIn: Seed[], seedsOut: Seed[]) {
-    const fresh = wall ? this.layOut(wall) : null;
+  private replaceWall(old: WallRT | null, wall: Wall | null, segsChanged: Seg[], seedsIn: Seed[], seedsOut: Seed[], cuts: Opening[] = []) {
+    const fresh = wall ? this.layOut(wall, cuts) : null;
     const a = old?.segs ?? [], b = fresh?.segs ?? [];
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
       const p = a[i], q = b[i];
@@ -154,7 +169,7 @@ export class World {
   }
 
   /** Split a path into short segments and place its seeds. */
-  private layOut(wall: Wall): WallRT {
+  private layOut(wall: Wall, cuts: Opening[]): WallRT {
     const segs: Seg[] = [], { pts, closed, id } = wall, n = pts.length, m = closed ? n : n - 1;
     let s = 0;
     for (let i = 0; i < m; i++) {
@@ -175,32 +190,54 @@ export class World {
     for (let c = 0; c < NC; c++) {
       const row: Seed[] = [];
       let g = 0;
-      const put = (at: number, i: number) => {
-        at = Math.max(0, Math.min(s, at));
+      const put = (at: number, i: number, straight: boolean) => {
         while (g < segs.length - 1 && segs[g + 1].s <= at) g++;
         while (g > 0 && segs[g].s > at) g--;
         const q = segs[g], dx = q.bx - q.ax, dz = q.bz - q.az, l = len(dx, dz), t = (at - q.s) / l;
-        const side = (hash(id, c % LAYOUTS, i, 2) - 0.5) * 0.09;
+        const side = straight ? 0 : (hash(id, c % LAYOUTS, i, 2) - 0.5) * 0.09;
         const x = q.ax + dx * t - (dz / l) * side, z = q.az + dz * t + (dx / l) * side;
-        row.push({ w: id, c, i, x, z, on: false, cell: [], parts: [], stones: [], piece: null, tile: tileOf(x, z), mark: 0 });
+        row.push({ w: id, c, i, x, z, on: false, cell: [], whole: [], parts: [], lit: 0, stones: [], piece: null, tile: tileOf(x, z), mark: 0 });
       };
       const jitter = (i: number) => (hash(id, c % LAYOUTS, i, 1) - 0.5) * 0.34;
       const phase = PHASE[c % LAYOUTS];
+      const spots: number[] = [];
       if (closed) {
         const k = Math.max(3, Math.round(s / STONE_LENGTH)), step = s / k;
-        for (let i = 0; i < k; i++) put((((i + phase + jitter(i)) * step) % s + s) % s, i);
+        for (let i = 0; i < k; i++) spots.push((((i + phase + jitter(i)) * step) % s + s) % s);
       } else {
-        let i = 0, last = -1;
-        for (; ; i++) {
+        for (let i = 0; ; i++) {
           const at = (i + phase + (i ? jitter(i) : 0)) * STONE_LENGTH;
           if (at > s && i) break;
-          put(at, i); last = at;
+          spots.push(Math.max(0, Math.min(s, at)));
         }
-        if (s - last > 0.55 * STONE_LENGTH) put(s - 0.05, i);
+        if (s - spots[spots.length - 1] > 0.55 * STONE_LENGTH) spots.push(s - 0.05);
       }
+      const straight = this.alignJoints(spots, cuts, s, closed);
+      spots.forEach((at, i) => put(at, i, straight.has(i)));
       seeds.push(row);
     }
-    return { wall, segs, seeds, length: s };
+    return { wall, segs, seeds, length: s, cuts: cutsKey(cuts) };
+  }
+
+  /**
+   * A joint just outside the edge of an opening would leave a sliver of stone there. Slide such
+   * joints onto the edge. Returns the seeds that must stay on the centreline to keep them square.
+   */
+  private alignJoints(spots: number[], cuts: Opening[], total: number, closed: boolean): Set<number> {
+    const fixed = new Set<number>(), n = spots.length;
+    const wrap = (d: number) => (closed ? d - Math.round(d / total) * total : d);
+    for (const o of cuts) for (const dir of [-1, 1]) {
+      const edge = o.s + (dir * o.width) / 2;
+      for (let i = 0; i < (closed ? n : n - 1); i++) {
+        const j = (i + 1) % n;
+        if (fixed.has(i) || fixed.has(j)) continue;
+        const a = wrap(spots[i] - edge), b = wrap(spots[j] - edge), off = (a + b) / 2;
+        if (a > 0 || b < 0 || b - a > 2 * STONE_LENGTH || off * dir < -0.05 || off * dir > 0.2) continue;
+        for (const k of [i, j]) { spots[k] = closed ? (((spots[k] - off) % total) + total) % total : Math.max(0, Math.min(total, spots[k] - off)); fixed.add(k); }
+        break;
+      }
+    }
+    return fixed;
   }
 
   private nearSeeds(c: number, x: number, z: number, r: number, f: (s: Seed) => void) {
@@ -247,7 +284,7 @@ export class World {
       if (on === s.on) continue;
       s.on = on; changed.push(s); wake(s);
       if (on) { let t = this.tileSeeds.get(s.tile); if (!t) this.tileSeeds.set(s.tile, (t = new Set())); t.add(s); }
-      else { this.tileSeeds.get(s.tile)?.delete(s); s.stones = []; s.piece = null; s.cell = []; s.parts = []; }
+      else { this.tileSeeds.get(s.tile)?.delete(s); s.stones = []; s.piece = null; s.cell = []; s.whole = []; s.parts = []; }
     }
     return changed;
   }
@@ -285,16 +322,23 @@ export class World {
   /** Rebuild one seed's stones. Returns false if they came out exactly as they were. */
   private shape(s: Seed): boolean {
     const twin = s.c >= LAYOUTS ? this.walls.get(s.w)!.seeds[s.c - LAYOUTS][s.i] : null;
-    const { cell, parts } = twin ?? this.carve(s);
-    s.cell = cell;
-    if (s.piece && sameParts(parts, s.parts)) return false;
-    s.parts = parts;
+    const { cell, whole } = twin ?? this.carve(s);
+    s.cell = cell; s.whole = whole;
+    let parts = whole, lit = s.c === NC - 1 ? 1 : 0;
+    for (const o of this.openList) {
+      if (Math.abs(o.x - s.x) > REACH + 1 || Math.abs(o.z - s.z) > REACH + 1) continue;
+      if (o.c0 === s.c + 1) lit |= 1;
+      if (o.c1 === s.c) lit |= 2;
+      if (s.c >= o.c0 && s.c < o.c1) parts = cutOpening(parts, o);
+    }
+    if (s.piece && lit === s.lit && sameParts(parts, s.parts)) return false;
+    s.parts = parts; s.lit = lit;
     this.dress(s);
     return true;
   }
 
   /** The plan outline of a stone. */
-  private carve(s: Seed): { cell: number[]; parts: Part[] } {
+  private carve(s: Seed): { cell: number[]; whole: Part[] } {
     // 1. The convex cell: everything nearer to this seed than to its neighbours.
     const box = [s.x - REACH, s.z - REACH, s.x + REACH, s.z - REACH, s.x + REACH, s.z + REACH, s.x - REACH, s.z + REACH];
     let cell = box.slice(), tags = [-1, -1, -1, -1], tmp: number[] = [], tmpTags: number[] = [];
@@ -362,7 +406,7 @@ export class World {
         if (rings[0]) parts.push({ outer: rings[0].p, holes: rings.slice(1).flatMap((q) => (q ? [q.p] : [])), tags: rings.flatMap((q) => (q ? [q.t] : [])) });
       }
     }
-    return { cell, parts };
+    return { cell, whole: parts };
   }
 
   /** Give the outline its height, colour and mesh. */
@@ -376,7 +420,7 @@ export class World {
       const put = (id: string, a: number, b: number, n: number) => {
         const st: Stone = { key: id, course: s.c, y0: a, y1: b, outer: p.outer, holes: p.holes };
         s.stones.push(st);
-        emitStone(st, p.tags, stoneColor(s.w, s.c, s.i, k * 2 + n), b === y1 && s.c === NC - 1, false);
+        emitStone(st, p.tags, stoneColor(s.w, s.c, s.i, k * 2 + n), b === y1 && (s.lit & 1) > 0, a === y0 && (s.lit & 2) > 0);
       };
       if (split) { put(key + 'a', y0, split - GAP / 2, 0); put(key + 'b', split + GAP / 2, y1, 1); } else put(key, y0, y1, 0);
     });
@@ -402,6 +446,27 @@ export class World {
     if (run.length) out.push(stripOutline(run));
     return out;
   }
+}
+
+const cutsKey = (cuts: Opening[]) => cuts.map((o) => `${o.s},${o.width}`).join();
+const openingKey = (o: Opening) => `${o.id},${o.kind},${o.x},${o.z},${o.tx},${o.tz}`;
+
+/** Take the opening out of these outlines. Cut faces are tagged 2: they are visible stone. */
+function cutOpening(parts: Part[], o: Opening): Part[] {
+  const e = o.width / 2, D = HALF + 0.2, out: Part[] = [];
+  for (const p of parts) {
+    const rings: Ring[] = [p.outer, ...p.holes].map((q, i) => ({ p: q, t: p.tags[i] }));
+    const beyond = (r: Ring[], side: number) => cutRegion(r, o.x + o.tx * e * side, o.z + o.tz * e * side, -o.tx * side, -o.tz * side, 2);
+    // Only stones that reach into the hole itself; others may lie in line with it, further away.
+    let hit = cutRegion(cutRegion(rings, o.x + o.tx * e, o.z + o.tz * e, o.tx, o.tz), o.x - o.tx * e, o.z - o.tz * e, -o.tx, -o.tz);
+    hit = cutRegion(cutRegion(hit, o.x - o.tz * D, o.z + o.tx * D, -o.tz, o.tx), o.x + o.tz * D, o.z - o.tx * D, o.tz, -o.tx);
+    if (!hit.length) { out.push(p); continue; }
+    for (const side of [-1, 1]) {
+      const rest = beyond(rings, side).flatMap((q) => clean(q) ?? []);
+      for (const q of rest) if (ringArea(q.p) > 0) out.push({ outer: q.p, holes: rest.filter((h) => ringArea(h.p) < 0 && inRing(q.p, h.p[0], h.p[1])).map((h) => h.p), tags: [q.t, ...rest.filter((h) => ringArea(h.p) < 0 && inRing(q.p, h.p[0], h.p[1])).map((h) => h.t)] });
+    }
+  }
+  return out;
 }
 
 function sameParts(a: Part[], b: Part[]): boolean {
