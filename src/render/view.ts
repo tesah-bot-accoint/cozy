@@ -1,10 +1,18 @@
 // Everything Three.js. Reads the World, never changes it.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { World } from '../core/world.ts';
+import type { TileMesh, World } from '../core/world.ts';
 import { STRIDE } from '../core/stones.ts';
 import { WORLD_RADIUS } from '../core/constants.ts';
 import { stoneMaterial } from './materials.ts';
+import { RoofLayer } from './roofs.ts';
+
+/** The meshes of one World. Worlds waiting in the pool keep theirs, hidden. */
+class Layer {
+  readonly group = new THREE.Group();
+  readonly stones = new Map<number, THREE.Mesh>();
+  readonly roofs = new RoofLayer(this.group);
+}
 
 const HAZE = new THREE.Color('#d8cfe0');
 
@@ -13,7 +21,9 @@ export class View {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(34, 1, 0.5, 260);
   readonly controls: OrbitControls;
-  private stones = new Map<number, THREE.Mesh>();
+  private layers = new WeakMap<World, Layer>();
+  private layer: Layer | null = null;
+  onFrame = () => {};
   private stoneMat = stoneMaterial();
   private sun = new THREE.DirectionalLight('#ffe0bd', 3.3);
   private dirty = true;
@@ -52,7 +62,7 @@ export class View {
     this.fitSun();
     addEventListener('resize', () => this.resize());
     this.resize();
-    const tick = () => { requestAnimationFrame(tick); this.frame(); };
+    const tick = () => { requestAnimationFrame(tick); this.onFrame(); this.frame(); };
     requestAnimationFrame(tick);
   }
 
@@ -84,36 +94,52 @@ export class View {
     this.dirty = true;
   }
 
-  /** Copy changed tiles to the graphics card. */
-  sync(world: World, tiles: Iterable<number>) {
-    for (const t of tiles) {
-      const m = world.meshes.get(t);
-      let mesh = this.stones.get(t);
-      if (!m) { if (mesh) { mesh.geometry.dispose(); this.scene.remove(mesh); this.stones.delete(t); } continue; }
-      const g = new THREE.BufferGeometry(), b = new THREE.InterleavedBuffer(m.v, STRIDE);
-      g.setAttribute('position', new THREE.InterleavedBufferAttribute(b, 3, 0));
-      g.setAttribute('normal', new THREE.InterleavedBufferAttribute(b, 3, 3));
-      g.setAttribute('color', new THREE.InterleavedBufferAttribute(b, 3, 6));
-      g.setAttribute('face', new THREE.InterleavedBufferAttribute(b, 4, 9));
-      g.setIndex(new THREE.BufferAttribute(m.i, 1));
-      if (mesh) { mesh.geometry.dispose(); mesh.geometry = g; }
-      else { mesh = new THREE.Mesh(g, this.stoneMat); mesh.castShadow = mesh.receiveShadow = true; this.stones.set(t, mesh); this.scene.add(mesh); }
+  /** Show this world, copying whatever changed to the graphics card. */
+  sync(world: World) {
+    let layer = this.layers.get(world);
+    if (!layer) this.layers.set(world, (layer = new Layer()));
+    if (layer !== this.layer) {
+      if (this.layer) this.scene.remove(this.layer.group);
+      this.scene.add(layer.group); this.layer = layer;
     }
+    const news = world.takeNews();
+    for (const t of news.tiles) this.stoneTile(layer, t, world.meshes.get(t));
+    if (news.roofs) layer.roofs.show(world.roofs());
     this.redraw();
+  }
+
+  private stoneTile({ group, stones }: Layer, t: number, m?: TileMesh) {
+    let mesh = stones.get(t);
+    if (!m) { if (mesh) { mesh.geometry.dispose(); group.remove(mesh); stones.delete(t); } return; }
+    const g = new THREE.BufferGeometry(), b = new THREE.InterleavedBuffer(m.v, STRIDE);
+    g.setAttribute('position', new THREE.InterleavedBufferAttribute(b, 3, 0));
+    g.setAttribute('normal', new THREE.InterleavedBufferAttribute(b, 3, 3));
+    g.setAttribute('color', new THREE.InterleavedBufferAttribute(b, 3, 6));
+    g.setAttribute('face', new THREE.InterleavedBufferAttribute(b, 4, 9));
+    g.setIndex(new THREE.BufferAttribute(m.i, 1));
+    if (mesh) { mesh.geometry.dispose(); mesh.geometry = g; }
+    else { mesh = new THREE.Mesh(g, this.stoneMat); mesh.castShadow = mesh.receiveShadow = true; stones.set(t, mesh); group.add(mesh); }
   }
 
   redraw() { this.dirty = true; this.renderer.shadowMap.needsUpdate = true; }
 
+  private slow = 0;
   private frame() {
     if (!this.dirty) return;
     this.dirty = false;
+    const t = performance.now();
     this.renderer.render(this.scene, this.camera);
+    // On a machine that cannot keep up, draw fewer pixels rather than stutter.
+    this.slow = performance.now() - t > 45 ? this.slow + 1 : 0;
+    const ratio = this.renderer.getPixelRatio();
+    if (this.slow > 5 && ratio > 1) { this.renderer.setPixelRatio(Math.max(1, ratio * 0.75)); this.resize(); this.slow = 0; }
   }
 
   // ---- pointer maths -------------------------------------------------------
   private ray = new THREE.Raycaster();
   rayAt(clientX: number, clientY: number): THREE.Ray {
     const r = this.canvas.getBoundingClientRect();
+    this.camera.updateMatrixWorld();
     this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2), this.camera);
     return this.ray.ray;
   }
@@ -123,6 +149,7 @@ export class View {
     return t > 0 && Number.isFinite(t) && t < 400 ? [r.origin.x + r.direction.x * t, r.origin.z + r.direction.z * t] : null;
   }
   toScreen(x: number, y: number, z: number): [number, number] {
+    this.camera.updateMatrixWorld();
     const v = new THREE.Vector3(x, y, z).project(this.camera), r = this.canvas.getBoundingClientRect();
     return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height];
   }

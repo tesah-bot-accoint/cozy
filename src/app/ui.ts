@@ -1,7 +1,8 @@
 import type { Editor, Tool } from './editor.ts';
 
 const HINTS: Record<Tool, string> = {
-  build: 'Drag to draw a wall. Right-drag turns the board, scroll zooms.',
+  build: 'Drag to draw a wall, close a loop to get a roof. Right-drag turns the board, scroll zooms.',
+  move: 'Drag a wall to slide or bend it. Grab a corner to move just that.',
   erase: 'Click a wall to take it down.',
 };
 
@@ -16,6 +17,7 @@ export function buildUi(editor: Editor) {
   };
   const tool: Record<Tool, HTMLButtonElement> = {
     build: button(tools, 'tool-build', 'Build', 'Build (B)', () => editor.setTool('build')),
+    move: button(tools, 'tool-move', 'Move', 'Move (M)', () => editor.setTool('move')),
     erase: button(tools, 'tool-erase', 'Erase', 'Erase (E)', () => editor.setTool('erase')),
   };
   const undo = button(actions, 'undo', 'Undo', 'Undo (Ctrl+Z)', () => editor.undo());

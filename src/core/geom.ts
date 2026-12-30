@@ -135,3 +135,76 @@ export function cutRegion(rings: Ring[], mx: number, mz: number, nx: number, nz:
   }
   return out;
 }
+
+const insideAll = (rings: Ring[], x: number, z: number) => { let c = false; for (const r of rings) if (inRing(r.p, x, z)) c = !c; return c; };
+
+/**
+ * Union of two regions in general position. Returns null when edges touch, overlap or cross
+ * too close to a corner to be sure; the caller then uses the slower integer library.
+ */
+export function uniteRegions(A: Ring[], B: Ring[]): Ring[] | null {
+  interface Cross { x: number; z: number; ra: number; rb: number; pa: number; pb: number; aOut: boolean; used: boolean }
+  const all: Cross[] = [];
+  let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+  for (const r of B) for (let i = 0; i < r.p.length; i += 2) { bx0 = Math.min(bx0, r.p[i]); bx1 = Math.max(bx1, r.p[i]); bz0 = Math.min(bz0, r.p[i + 1]); bz1 = Math.max(bz1, r.p[i + 1]); }
+  const E = 1e-6;
+  for (let ra = 0; ra < A.length; ra++) {
+    const a = A[ra].p, n = a.length;
+    for (let i = 0; i < n; i += 2) {
+      const ax = a[i], az = a[i + 1], cx = a[(i + 2) % n], cz = a[(i + 3) % n];
+      const x0 = ax < cx ? ax : cx, x1 = ax < cx ? cx : ax, z0 = az < cz ? az : cz, z1 = az < cz ? cz : az;
+      if (x1 < bx0 || x0 > bx1 || z1 < bz0 || z0 > bz1) continue;
+      const dx = cx - ax, dz = cz - az;
+      for (let rb = 0; rb < B.length; rb++) {
+        const b = B[rb].p, m = b.length;
+        let px = b[m - 2], pz = b[m - 1];
+        for (let j = 0; j < m; j += 2) {
+          const qx = b[j], qz = b[j + 1], ux = px, uz = pz;
+          px = qx; pz = qz;
+          if ((ux < x0 - E && qx < x0 - E) || (ux > x1 + E && qx > x1 + E) || (uz < z0 - E && qz < z0 - E) || (uz > z1 + E && qz > z1 + E)) continue;
+          const ex = qx - ux, ez = qz - uz, k = dx * ez - dz * ex, wx = ux - ax, wz = uz - az;
+          const la = Math.abs(dx) + Math.abs(dz), lb = Math.abs(ex) + Math.abs(ez);
+          if (Math.abs(k) < 1e-5 * la * lb) { if (Math.abs(wx * dz - wz * dx) < 1e-5 * la) return null; continue; }
+          const t = (wx * ez - wz * ex) / k, s = (wx * dz - wz * dx) / k;
+          const et = E / la, es = E / lb;
+          if (t < -et || t > 1 + et || s < -es || s > 1 + es) continue;
+          if (t < et || t > 1 - et || s < es || s > 1 - es) return null;
+          all.push({ x: ax + dx * t, z: az + dz * t, ra, rb, pa: i / 2 + t, pb: ((j - 2 + m) % m) / 2 + s, aOut: k > 0, used: false });
+        }
+      }
+    }
+  }
+  const out: Ring[] = [];
+  for (let r = 0; r < A.length; r++) if (!all.some((c) => c.ra === r) && !insideAll(B, A[r].p[0], A[r].p[1])) out.push(A[r]);
+  for (let r = 0; r < B.length; r++) if (!all.some((c) => c.rb === r) && !insideAll(A, B[r].p[0], B[r].p[1])) out.push(B[r]);
+  if (!all.length) return out;
+  const onA = A.map((_, r) => all.filter((c) => c.ra === r).sort((p, q) => p.pa - q.pa)), onB = B.map((_, r) => all.filter((c) => c.rb === r).sort((p, q) => p.pb - q.pb));
+  for (const start of all) {
+    if (start.used || !start.aOut) continue;
+    const ring: Ring = { p: [], t: [] };
+    let c = start, a = true;
+    do {
+      if (c.used || c.aOut !== a) return null;
+      if (a) c.used = true;
+      ring.p.push(c.x, c.z); ring.t.push(0);
+      const list = a ? onA[c.ra] : onB[c.rb], next = list[(list.indexOf(c) + 1) % list.length], f = a ? A[c.ra].p : B[c.rb].p, n = f.length / 2;
+      let i = Math.floor(a ? c.pa : c.pb), stop = Math.floor(a ? next.pa : next.pb);
+      if (next === c || (a ? next.pa <= c.pa : next.pb <= c.pb)) stop += n;
+      while (i < stop) { i++; ring.p.push(f[(i % n) * 2], f[(i % n) * 2 + 1]); ring.t.push(0); }
+      c = next; a = !a;
+    } while (c !== start || !a);
+    out.push(ring);
+  }
+  return out;
+}
+
+/** Insertion sort: much quicker than Array.sort for the short lists used here. */
+export function shortSort<T>(a: T[], cmp: (p: T, q: T) => number): T[] {
+  for (let i = 1; i < a.length; i++) {
+    const x = a[i];
+    let j = i - 1;
+    while (j >= 0 && cmp(a[j], x) > 0) { a[j + 1] = a[j]; j--; }
+    a[j + 1] = x;
+  }
+  return a;
+}

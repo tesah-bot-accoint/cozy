@@ -51,3 +51,15 @@ test('right-drag turns the board without building', async ({ page }) => {
   expect(await page.evaluate(() => window.cozy.view.camera.position.toArray())).not.toEqual(before);
   expect(await walls(page)).toBe(0);
 });
+
+test('a stroke that ends or starts on a wall face joins that wall and otherwise stays under the pointer', async ({ page }) => {
+  await open(page);
+  await draw(page, [[-5, 0], [5, 0]]);
+  const [ground, side] = await toScreen(page, [[0, 5], [3, 5]]), [face, face2] = await toScreen(page, [[0, 0.25], [3, 0.25]], 1.8);
+  await page.mouse.move(...ground); await page.mouse.down(); await page.mouse.move(...face, { steps: 12 }); await page.mouse.up();
+  await page.mouse.move(...face2); await page.mouse.down(); await page.mouse.move(...side, { steps: 12 }); await page.mouse.up();
+  const w = await page.evaluate(() => window.cozy.editor.doc.walls.slice(1).map((q) => [q.pts[0], q.pts[q.pts.length - 1]]));
+  const near = (p: readonly number[], x: number, z: number) => expect(Math.hypot(p[0] - x, p[1] - z)).toBeLessThan(0.35);
+  near(w[0][0], 0, 5); near(w[0][1], 0, 0);
+  near(w[1][0], 3, 0); near(w[1][1], 3, 5);
+});

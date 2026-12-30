@@ -63,37 +63,62 @@ function tidyRun(run: Pt[]): Pt[] {
   return rdp(smooth(run, false), 0.01);
 }
 
-function snapPoint(doc: Doc, p: Pt): Pt | null {
+/**
+ * Where the end p of a stroke, travelling in direction (ux, uz), wants to join another wall.
+ * Only walls that lie ahead (or that were just crossed) count, not ones it runs beside.
+ */
+function snapPoint(doc: Doc, p: Pt, ux: number, uz: number): Pt | null {
   let best: Pt | null = null, d = SNAP;
+  const heading = (q: Pt, l: number) => l < 0.08 || Math.abs((q[0] - p[0]) * ux + (q[1] - p[1]) * uz) > 0.5 * l;
   for (const w of doc.walls) {
     if (w.closed) continue;
-    for (const e of [w.pts[0], w.pts[w.pts.length - 1]]) {
+    const n = w.pts.length;
+    for (const [e, o] of [[w.pts[0], w.pts[1]], [w.pts[n - 1], w.pts[n - 2]]]) {
       const l = Math.hypot(e[0] - p[0], e[1] - p[1]);
-      if (l < d) { d = l; best = [e[0], e[1]]; }
+      if (l >= d) continue;
+      const beside = Math.abs((e[0] - o[0]) * uz - (e[1] - o[1]) * ux) < 0.4 * Math.hypot(e[0] - o[0], e[1] - o[1]);
+      if (heading([e[0], e[1]], l) || !beside) { d = l; best = [e[0], e[1]]; }
     }
   }
   if (best) return best;
   for (const w of doc.walls) {
     const q = nearestOnPath(w.pts, w.closed, p[0], p[1]);
-    if (q.d < d) { d = q.d; best = [q.x, q.z]; }
+    if (q.d < d && heading([q.x, q.z], q.d)) { d = q.d; best = [q.x, q.z]; }
   }
   return best;
 }
 
-function snapEnd(doc: Doc, p: Pt[]): void {
-  const s = snapPoint(doc, p[p.length - 1]);
-  if (!s) return;
+/** Replace the last bit of the stroke by a straight run to s. */
+function finishAt(p: Pt[], s: Pt): void {
   while (p.length > 1 && Math.hypot(p[p.length - 1][0] - s[0], p[p.length - 1][1] - s[1]) < SNAP) p.pop();
   p.push(s);
+}
+
+function snapEnd(doc: Doc, p: Pt[]): void {
+  const n = p.length, e = p[n - 1], b = p[Math.max(0, n - 5)], l = Math.hypot(e[0] - b[0], e[1] - b[1]) || 1;
+  const ux = (e[0] - b[0]) / l, uz = (e[1] - b[1]) / l;
+  let s = snapPoint(doc, e, ux, uz);
+  if (!s) {
+    // Or it runs into an earlier part of itself, like the ring of a lollipop.
+    let d = SNAP;
+    for (let i = 0; i < n - 2.4 / STEP; i++) {
+      const l = Math.hypot(p[i][0] - e[0], p[i][1] - e[1]);
+      if (l < d && (l < 0.08 || (p[i][0] - e[0]) * ux + (p[i][1] - e[1]) * uz > 0.5 * l)) { d = l; s = p[i]; }
+    }
+    if (s) p.push(s); // nothing drawn is lost
+    return;
+  }
+  finishAt(p, s);
 }
 
 /** If the stroke comes back to where it began, the part of it that makes the loop. */
 function findLoop(p: Pt[]): Pt[] | null {
   const n = p.length, span = Math.min(12, Math.floor(n / 5));
   if ((n - 1) * STEP < 2.4) return null;
-  let best = SNAP * SNAP * 1.4, loop: Pt[] | null = null;
+  let best = SNAP * SNAP, loop: Pt[] | null = null;
   for (let i = 0; i <= span; i++) for (let j = n - 1 - span; j < n; j++) {
-    // Prefer to keep the whole stroke: trimming costs a little.
+    // A short overshoot is trimmed. A longer tail was meant, so then this is not a plain loop.
+    if (i + n - 1 - j > 2) continue;
     const d = (p[i][0] - p[j][0]) ** 2 + (p[i][1] - p[j][1]) ** 2 + 0.004 * (i + n - 1 - j);
     if (d < best) { best = d; loop = p.slice(i, j + 1); }
   }

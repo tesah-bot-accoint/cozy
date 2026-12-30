@@ -20,8 +20,11 @@ export async function draw(page: Page, pts: P[], y = 0) {
   await page.mouse.up();
 }
 export const walls = (page: Page) => page.evaluate(() => window.cozy.editor.doc.walls.length);
-export const stones = (page: Page) => page.evaluate(() => window.cozy.editor.world.stones().length);
+export const stones = (page: Page) => page.evaluate(() => { window.cozy.editor.finish(); return window.cozy.editor.world.stones().length; });
 /** Let everything settle and be drawn. */
-export const settle = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+export const settle = (page: Page) => page.evaluate(() => { window.cozy.editor.finish(); return new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))); });
 export const circle = (cx: number, cz: number, r: number, n = 24): P[] =>
   Array.from({ length: n + 1 }, (_, i) => [cx + r * Math.cos((i / n) * 2 * Math.PI), cz + r * Math.sin((i / n) * 2 * Math.PI)]);
+/** Look at the scene from a given place. */
+export const look = (page: Page, from: [number, number, number], at: [number, number, number]) =>
+  page.evaluate(([f, a]) => { const v = window.cozy.view; v.camera.position.set(...f); v.controls.target.set(...a); v.controls.update(); }, [from, at] as const);

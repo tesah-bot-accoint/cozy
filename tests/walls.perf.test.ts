@@ -2,8 +2,13 @@ import { expect, it } from 'vitest';
 import { addWall, removeWall, type Doc } from '../src/core/doc.ts';
 import { strokeToPath } from '../src/core/stroke.ts';
 import { World } from '../src/core/world.ts';
+import { WorldPool } from '../src/core/pool.ts';
+import { warmUp } from '../src/core/warmup.ts';
 import { arc, line, scribble, mulberry, type P } from './helpers.ts';
 import { village } from './village.ts';
+
+// The app does the same rehearsal while it loads.
+for (const _ of warmUp());
 
 /** Each edit is timed 3 times (undone in between); the best run counts, so only our code is judged, not the machine's hiccups. */
 export function timeEdit(world: World, before: Doc, after: Doc): number {
@@ -33,4 +38,33 @@ it('with 200 wall sections every edit takes under 16 ms', () => {
   const slow = Object.entries(times).sort((a, b) => b[1] - a[1]);
   console.log('slowest edits (ms):', slow.slice(0, 4).map(([k, t]) => `${k} ${t.toFixed(1)}`).join(', '));
   expect(slow[0][1]).toBeLessThan(16);
+});
+
+it('clear, undo, and very long walls never hold the page for 16 ms', () => {
+  const base = village(), pool = new WorldPool(), T = 5;
+  /** Run an edit the way the app does: in slices. Returns [longest slice, total]. */
+  const edit = (d: Doc): [number, number] => {
+    let longest = 0, total = 0;
+    for (let first = true, done = false; !done; first = false) {
+      const t = performance.now();
+      if (first) pool.show(d);
+      done = pool.world.run(T);
+      const e = performance.now() - t; longest = Math.max(longest, e); total += e;
+    }
+    return [longest, total];
+  };
+  edit(base); edit(removeWall(base, 5)); edit(base);
+  const print = (w: World) => w.stones().length + '/' + w.roofs().length;
+  const want = print(pool.world), empty: Doc = { ...base, walls: [] };
+  const [, clear] = edit(empty); expect(pool.world.stones()).toHaveLength(0);
+  const [, undo] = edit(base); expect(print(pool.world)).toBe(want);
+  console.log('clear, undo total (ms):', clear.toFixed(1), undo.toFixed(1));
+  expect(Math.max(clear, undo)).toBeLessThan(16);
+  for (const s of [line(-26, -15, 26, 16), arc(0, 0, 10, 0, 6.28, 200), arc(0, -1, 14, 0, 6.28, 200), scribble(mulberry(4), 10, 600)]) {
+    const p = strokeToPath(s, base)!, d = addWall(base, p.pts, p.closed);
+    const runs = Array.from({ length: 3 }, () => { const r = edit(d), w = new World(); w.setDoc(d); expect(print(pool.world)).toBe(print(w)); edit(base); return r; });
+    const slice = Math.min(...runs.map((r) => r[0])), total = Math.min(...runs.map((r) => r[1]));
+    console.log('long wall: slice', slice.toFixed(1), 'total', total.toFixed(1));
+    expect(slice).toBeLessThan(16);
+  }
 });

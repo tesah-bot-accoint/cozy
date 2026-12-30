@@ -11,27 +11,36 @@ export interface Stone {
   outer: number[];
   holes: number[][];
 }
-/** Mesh piece. Vertices are 13 floats: position, normal, colour, (u, v, w, h) on the face. */
-export interface Piece { v: Float32Array; i: Uint16Array | Uint32Array }
+/**
+ * Mesh piece: a range of a big shared block, because thousands of small arrays are slow to make.
+ * Vertices are 13 floats: position, normal, colour, (u, v, w, h) on the face.
+ */
+export interface Piece { v: Float32Array; i: Uint32Array; v0: number; v1: number; i0: number; i1: number }
 export const STRIDE = 13;
 
-let V = new Float32Array(1 << 15), I = new Uint32Array(1 << 14), nv = 0, ni = 0;
+const BLOCK = 1 << 18;
+// Filled from fv / fi onwards. nv and ni count within the piece being written.
+let V = new Float32Array(BLOCK), I = new Uint32Array(BLOCK >> 2), fv = 0, fi = 0, nv = 0, ni = 0;
 export function beginPiece() { nv = 0; ni = 0; }
 export function endPiece(): Piece {
-  const idx = nv < 65536 ? new Uint16Array(ni) : new Uint32Array(ni);
-  for (let k = 0; k < ni; k++) idx[k] = I[k];
-  return { v: V.slice(0, nv * STRIDE), i: idx };
+  const p = { v: V, i: I, v0: fv, v1: fv + nv * STRIDE, i0: fi, i1: fi + ni };
+  fv = p.v1; fi = p.i1;
+  return p;
 }
 function vert(x: number, y: number, z: number, nx: number, ny: number, nz: number, r: number, g: number, b: number, u: number, v: number, w: number, h: number): number {
-  let o = nv * STRIDE;
-  if (o + STRIDE > V.length) { const t = new Float32Array(V.length * 2); t.set(V); V = t; }
+  let o = fv + nv * STRIDE;
+  if (o + STRIDE > V.length) {
+    const t = new Float32Array(Math.max(BLOCK, nv * STRIDE * 2));
+    t.set(V.subarray(fv, o)); V = t; o = nv * STRIDE; fv = 0;
+  }
   V[o++] = x; V[o++] = y; V[o++] = z; V[o++] = nx; V[o++] = ny; V[o++] = nz;
   V[o++] = r; V[o++] = g; V[o++] = b; V[o++] = u; V[o++] = v; V[o++] = w; V[o] = h;
   return nv++;
 }
 function tri(a: number, b: number, c: number) {
-  if (ni + 3 > I.length) { const t = new Uint32Array(I.length * 2); t.set(I); I = t; }
-  I[ni++] = a; I[ni++] = b; I[ni++] = c;
+  let o = fi + ni;
+  if (o + 3 > I.length) { const t = new Uint32Array(Math.max(BLOCK >> 2, ni * 2)); t.set(I.subarray(fi, o)); I = t; o = ni; fi = 0; }
+  I[o] = a; I[o + 1] = b; I[o + 2] = c; ni += 3;
 }
 
 // Rosy sandstone with a few cool slate-blue and pale cream stones mixed in.
@@ -113,17 +122,16 @@ export function emitStone(s: Stone, tags: number[][], col: readonly number[], to
 }
 
 /** Join pieces into one buffer. */
-export function mergePieces(pieces: Iterable<Piece>): { v: Float32Array; i: Uint32Array } {
-  const list = [...pieces];
+export function mergePieces(list: Piece[]): { v: Float32Array; i: Uint32Array } {
   let a = 0, b = 0;
-  for (const p of list) { a += p.v.length; b += p.i.length; }
+  for (const p of list) { a += p.v1 - p.v0; b += p.i1 - p.i0; }
   const v = new Float32Array(a), idx = new Uint32Array(b);
   a = 0; b = 0;
   for (const p of list) {
-    v.set(p.v, a);
-    const o = a / STRIDE, src = p.i;
-    for (let k = 0; k < src.length; k++) idx[b + k] = src[k] + o;
-    a += p.v.length; b += src.length;
+    v.set(p.v.subarray(p.v0, p.v1), a);
+    const o = a / STRIDE, src = p.i, n = p.i1;
+    for (let k = p.i0; k < n; k++) idx[b++] = src[k] + o;
+    a += p.v1 - p.v0;
   }
   return { v, i: idx };
 }

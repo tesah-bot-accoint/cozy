@@ -8,11 +8,13 @@
 import { ctUnion, fromPath, regions, SCALE, toPath } from './clip.ts';
 import { COURSES, COURSE_Y, GAP, GRID_HALF, HALF, MIN_SEED, REACH, STONE_LENGTH, TILE } from './constants.ts';
 import { emptyDoc, type Doc, type Wall } from './doc.ts';
-import { clipHalfPlane, cutRegion, distSeg2, len, ringArea, type Ring } from './geom.ts';
+import { clipHalfPlane, cutRegion, distSeg2, inRing, len, ringArea, shortSort, uniteRegions, type Ring } from './geom.ts';
 import { hash } from './rng.ts';
+import { NT, Rooms } from './rooms.ts';
+import { Roofs, type Roof } from './roof.ts';
 import { beginPiece, emitStone, endPiece, mergePieces, stoneColor, type Piece, type Stone } from './stones.ts';
 
-interface Seg { w: number; i: number; ax: number; az: number; bx: number; bz: number; s: number; capA: boolean; capB: boolean; mark: number }
+interface Seg { uid: number; w: number; i: number; ax: number; az: number; bx: number; bz: number; s: number; capA: boolean; capB: boolean; mark: number }
 interface Seed {
   w: number; c: number; i: number; x: number; z: number;
   on: boolean; cell: number[]; parts: Part[]; stones: Stone[]; piece: Piece | null; tile: number; mark: number;
@@ -28,8 +30,8 @@ const LAYOUTS = 3;
 const PHASE = [0.5, 0.17, -0.17];
 const BUCKET = 2, NB = (GRID_HALF * 2) / BUCKET;
 const bucket = (v: number) => Math.max(0, Math.min(NB - 1, Math.floor((v + GRID_HALF) / BUCKET)));
-export const NT = Math.ceil((GRID_HALF * 2) / TILE);
 export const tileOf = (x: number, z: number) => Math.floor((x + GRID_HALF) / TILE) * NT + Math.floor((z + GRID_HALF) / TILE);
+let uid = 0;
 const before = (a: Seed, b: Seed) => a.w - b.w || a.i - b.i;
 
 export class World {
@@ -39,6 +41,9 @@ export class World {
   private seedGrid: Seed[][][] = Array.from({ length: NC }, () => Array.from({ length: NB * NB }, () => []));
   private tileSeeds = new Map<number, Set<Seed>>();
   readonly meshes = new Map<number, TileMesh>();
+  readonly rooms = new Rooms();
+  private roofer = new Roofs();
+  private roofList: readonly Roof[] = [];
   private stamp = 0;
 
   // ---- queries -------------------------------------------------------------
@@ -48,10 +53,12 @@ export class World {
     return out;
   }
 
-  /** The wall whose centreline is closest to a point, if one is within r. */
-  nearestWall(x: number, z: number, r: number): { wall: Wall; s: number; d: number } | null {
+  roofs(): readonly Roof[] { return this.roofList; }
+
+  /** The wall whose centreline is closest to a point, if one is within r. `skip` ignores one wall. */
+  nearestWall(x: number, z: number, r: number, skip = -1): { wall: Wall; s: number; d: number } | null {
     let best: Seg | null = null, d = r * r;
-    for (const g of this.gather(x, z, r)) { const e = distSeg2(x, z, g.ax, g.az, g.bx, g.bz); if (e < d) { d = e; best = g; } }
+    for (const g of this.gather(x, z, r)) { if (g.w === skip) continue; const e = distSeg2(x, z, g.ax, g.az, g.bx, g.bz); if (e < d) { d = e; best = g; } }
     if (!best) return null;
     const dx = best.bx - best.ax, dz = best.bz - best.az, l = len(dx, dz);
     const t = Math.max(0, Math.min(l, ((x - best.ax) * dx + (z - best.az) * dz) / l));
@@ -59,9 +66,28 @@ export class World {
   }
 
   // ---- update --------------------------------------------------------------
-  /** Returns the tiles whose stone mesh changed. */
-  setDoc(doc: Doc): Set<number> {
-    const segsChanged: Seg[] = [], seedsIn: Seed[] = [], seedsOut: Seed[] = [];
+  /** Work still to do. It survives from one doc to the next, so an edit can be spread over frames. */
+  private todo = { low: new Set<Seed>(), high: new Set<Seed>(), tiles: new Set<number>(), ground: new Set<number>(), roofs: false };
+  private job: Generator<void> | null = null;
+  /** What changed since it was last asked: stone tiles to show again, and whether roofs did. */
+  private news = { tiles: new Set<number>(), roofs: false };
+  takeNews() { const n = this.news; this.news = { tiles: new Set(), roofs: false }; return n; }
+
+  setDoc(doc: Doc) { this.begin(doc); this.run(); }
+
+  /** Finish pending work, or as much as fits in the time given. Returns true when all is done. */
+  run(ms = Infinity): boolean {
+    const end = ms === Infinity ? Infinity : performance.now() + ms;
+    this.job ??= this.work();
+    while (!this.job.next().done) if (end !== Infinity && performance.now() >= end) return false;
+    this.job = null;
+    return true;
+  }
+
+  /** Take in a new doc and work out what it affects. */
+  begin(doc: Doc) {
+    this.job = null;
+    const segsChanged: Seg[] = [], seedsIn: Seed[] = [], seedsOut: Seed[] = [], todo = this.todo;
     if (doc.seed !== this.doc.seed) for (const w of [...this.walls.values()]) this.replaceWall(w, null, segsChanged, seedsIn, seedsOut);
     const next = new Set<number>();
     for (const w of doc.walls) next.add(w.id);
@@ -71,15 +97,27 @@ export class World {
       const old = this.walls.get(w.id);
       if (old?.wall !== w) this.replaceWall(old ?? null, w, segsChanged, seedsIn, seedsOut);
     }
-    const dirtyTiles = new Set<number>();
-    for (const s of seedsOut) if (this.tileSeeds.get(s.tile)?.delete(s)) dirtyTiles.add(s.tile);
+    for (const s of seedsOut) { this.tileSeeds.get(s.tile)?.delete(s); todo.low.delete(s); todo.high.delete(s); if (s.piece) todo.tiles.add(s.tile); }
     const toggled = this.settleSeeds(seedsIn, seedsOut);
-    const dirty = this.dirtySeeds(segsChanged, toggled);
-    for (const s of dirty) if (s.c < LAYOUTS && this.shape(s)) dirtyTiles.add(s.tile);
-    for (const s of dirty) if (s.c >= LAYOUTS && this.shape(s)) dirtyTiles.add(s.tile);
-    for (const s of toggled) dirtyTiles.add(s.tile);
-    for (const t of dirtyTiles) this.mergeTile(t);
-    return dirtyTiles;
+    for (const s of toggled) if (!s.on) { todo.low.delete(s); todo.high.delete(s); todo.tiles.add(s.tile); }
+    for (const s of this.dirtySeeds(segsChanged, toggled)) (s.c < LAYOUTS ? todo.low : todo.high).add(s);
+    for (const s of segsChanged) Rooms.tilesOf(s, (t) => todo.ground.add(t));
+  }
+
+  private *work(): Generator<void> {
+    const { low, high, tiles, ground } = this.todo;
+    // The upper courses copy the outlines of the lower ones, so those come first.
+    for (const set of [low, high]) for (const s of set) { set.delete(s); if (this.shape(s)) tiles.add(s.tile); yield; }
+    for (const t of tiles) { this.mergeTile(t); tiles.delete(t); this.news.tiles.add(t); yield; }
+    if (ground.size) {
+      const near = (t: number) => this.gather((Math.floor(t / NT) + 0.5) * TILE - GRID_HALF, ((t % NT) + 0.5) * TILE - GRID_HALF, TILE * Math.SQRT1_2 + 0.5);
+      if (yield* this.rooms.update(ground, near)) this.todo.roofs = true;
+      ground.clear();
+    }
+    if (this.todo.roofs) {
+      this.roofList = yield* this.roofer.update(this.rooms.list);
+      this.todo.roofs = false; this.news.roofs = true;
+    }
   }
 
   private mergeTile(t: number) {
@@ -127,7 +165,7 @@ export class World {
       for (let k = 0; k < parts; k++) {
         const u = at(k), v = at(k + 1);
         segs.push({
-          w: id, i: segs.length, ax: ax + (bx - ax) * u, az: az + (bz - az) * u, bx: k + 1 === parts ? bx : ax + (bx - ax) * v, bz: k + 1 === parts ? bz : az + (bz - az) * v,
+          uid: ++uid, w: id, i: segs.length, ax: ax + (bx - ax) * u, az: az + (bz - az) * u, bx: k + 1 === parts ? bx : ax + (bx - ax) * v, bz: k + 1 === parts ? bz : az + (bz - az) * v,
           s: s + l * u, capA: !closed && i === 0 && k === 0, capB: !closed && i === m - 1 && k === parts - 1, mark: 0,
         });
       }
@@ -240,7 +278,7 @@ export class World {
       s.mark = stamp;
       if (distSeg2(x, z, s.ax, s.az, s.bx, s.bz) < r * r) out.push(s);
     }
-    return out.sort((a, b) => a.w - b.w || a.i - b.i);
+    return shortSort(out, (a, b) => a.w - b.w || a.i - b.i);
   }
 
   // ---- one stone -----------------------------------------------------------
@@ -266,7 +304,7 @@ export class World {
       const dx = o.x - s.x, dz = o.z - s.z;
       if (dx < 2 * REACH && dx > -2 * REACH && dz < 2 * REACH && dz > -2 * REACH) near.push({ d: len(dx, dz), o });
     });
-    near.sort((a, b) => a.d - b.d || before(a.o, b.o));
+    shortSort(near, (a, b) => a.d - b.d || before(a.o, b.o));
     const cut = (i: number) => {
       const { d, o } = near[i], nx = (o.x - s.x) / d, nz = (o.z - s.z) / d, k = (d - GAP) / 2;
       clipHalfPlane(cell, tags, s.x + nx * k, s.z + nz * k, nx, nz, tmp, tmpTags, i);
@@ -274,6 +312,10 @@ export class World {
     };
     let r = REACH * Math.SQRT2;
     for (let i = 0; i < near.length && (near[i].d - GAP) / 2 < r; i++) {
+      const { d, o } = near[i], k = ((d - GAP) / 2) * d, dx = o.x - s.x, dz = o.z - s.z;
+      let hit = false;
+      for (let q = 0; q < cell.length && !hit; q += 2) hit = (cell[q] - s.x) * dx + (cell[q + 1] - s.z) * dz > k;
+      if (!hit) continue;
       cut(i);
       r = 0;
       for (let q = 0; q < cell.length; q += 2) r = Math.max(r, (cell[q] - s.x) ** 2 + (cell[q + 1] - s.z) ** 2);
@@ -291,20 +333,33 @@ export class World {
     const done = cell;
     // 2. Cut it to the wall's footprint.
     const parts: Part[] = [];
-    const bits: { ring: number[]; tags: number[] }[] = [];
-    for (const ring of this.strips(this.gather(s.x, s.z, r + HALF).filter((g) => touches(done, g)))) {
-      let rings: Ring[] = [{ p: ring, t: new Array(ring.length / 2).fill(0) }];
+    const cut2 = (rings: Ring[]) => {
       for (let i = 0; i < cell.length && rings.length; i += 2) {
         const j = (i + 2) % cell.length;
         rings = cutRegion(rings, cell[i], cell[i + 1], cell[j + 1] - cell[i + 1], cell[i] - cell[j]);
       }
-      for (const q of rings) { const c = clean(q.p, q.t); if (c) bits.push(c); }
+      return rings;
+    };
+    const whole: Ring[] = [], bits: Ring[] = [];
+    for (const p of this.strips(this.gather(s.x, s.z, r + HALF).filter((g) => touches(done, g)))) {
+      const ring: Ring = { p, t: new Array(p.length / 2).fill(0) }, got = cut2([ring]).flatMap((q) => clean(q) ?? []);
+      if (got.length) { whole.push(ring); bits.push(...got); }
     }
-    if (bits.length === 1) parts.push({ outer: bits[0].ring, holes: [], tags: [bits[0].tags] });
-    else if (bits.length) {
-      for (const p of regions(ctUnion, bits.map((q) => toPath(q.ring)), [])) {
-        const rings = [p.outer, ...p.holes].map((q) => { const f = fromPath(q); return clean(f, jointTags(f, cell)); });
-        if (rings[0]) parts.push({ outer: rings[0].ring, holes: rings.slice(1).flatMap((q) => (q ? [q.ring] : [])), tags: rings.flatMap((q) => (q ? [q.tags] : [])) });
+    if (whole.length === 1) for (const q of bits) parts.push({ outer: q.p, holes: [], tags: [q.t] });
+    else if (whole.length) {
+      // Several strips meet in this stone: join them first, then cut.
+      let sum: Ring[] | null = [whole[0]];
+      for (let i = 1; i < whole.length && sum; i++) sum = uniteRegions(sum, [whole[i]]);
+      if (sum) {
+        const rings = cut2(sum).flatMap((q) => clean(q) ?? []);
+        for (const q of rings) if (ringArea(q.p) > 0) parts.push({ outer: q.p, holes: [], tags: [q.t] });
+        for (const q of rings) if (ringArea(q.p) < 0) {
+          const home = parts.find((o) => inRing(o.outer, q.p[0], q.p[1]));
+          if (home) { home.holes.push(q.p); home.tags.push(q.t); }
+        }
+      } else for (const p of regions(ctUnion, bits.map((q) => toPath(q.p)), [])) {
+        const rings = [p.outer, ...p.holes].map((q) => { const f = fromPath(q); return clean({ p: f, t: jointTags(f, cell) }); });
+        if (rings[0]) parts.push({ outer: rings[0].p, holes: rings.slice(1).flatMap((q) => (q ? [q.p] : [])), tags: rings.flatMap((q) => (q ? [q.t] : [])) });
       }
     }
     return { cell, parts };
@@ -377,7 +432,10 @@ function touches(cell: number[], g: Seg): boolean {
   return true;
 }
 
-const CAP = Array.from({ length: 7 }, (_, k) => { const a = Math.PI / 2 - ((k + 1) * Math.PI) / 8; return [Math.cos(a) * HALF, Math.sin(a) * HALF]; });
+const CAP = Array.from({ length: 7 }, (_, k) => { const a = Math.PI / 2 - ((k + 1) * Math.PI) / 8; return [Math.cos(a), Math.sin(a)]; });
+
+/** Cap radii differ by a hair so that two walls ending on the same spot never have identical edges. */
+const capRadius = (s: Seg, end: number) => HALF - 5e-5 - 1e-4 * hash(s.w, s.i, end, 9);
 
 /** Round-ended outline of a gently bending run of segments, counter-clockwise. */
 function stripOutline(run: Seg[]): number[] {
@@ -387,7 +445,8 @@ function stripOutline(run: Seg[]): number[] {
     const s = run[q], l = len(s.bx - s.ax, s.bz - s.az), dx = (s.bx - s.ax) / l, dz = (s.bz - s.az) / l;
     const px = -dz * HALF, pz = dx * HALF;
     if (q === 0) {
-      for (const [c, e] of CAP) ring.push(s.ax - dx * c - dz * e, s.az - dz * c + dx * e);
+      const R = capRadius(s, 0);
+      for (const [u, v] of CAP) { const c = u * R, e = v * R; ring.push(s.ax - dx * c - dz * e, s.az - dz * c + dx * e); }
       left.push(s.ax + px, s.az + pz); ring.push(s.ax - px, s.az - pz);
     } else {
       const cos = ex * dx + ez * dz;
@@ -401,7 +460,8 @@ function stripOutline(run: Seg[]): number[] {
     }
     if (q === n - 1) {
       ring.push(s.bx - px, s.bz - pz);
-      for (let i = CAP.length - 1; i >= 0; i--) { const [c, e] = CAP[i]; ring.push(s.bx + dx * c - dz * e, s.bz + dz * c + dx * e); }
+      const R = capRadius(s, 1);
+      for (let i = CAP.length - 1; i >= 0; i--) { const c = CAP[i][0] * R, e = CAP[i][1] * R; ring.push(s.bx + dx * c - dz * e, s.bz + dz * c + dx * e); }
       left.push(s.bx + px, s.bz + pz);
     }
     ex = dx; ez = dz;
@@ -410,16 +470,15 @@ function stripOutline(run: Seg[]): number[] {
   return ring;
 }
 
-/** Drop repeated points and rings with no real area. */
-function clean(f: number[], tags: number[]): { ring: number[]; tags: number[] } | null {
-  const ring: number[] = [], t: number[] = [], n = f.length;
+/** Drop repeated points; null if there is no real area left. */
+function clean({ p: f, t: tags }: Ring): Ring | null {
+  const p: number[] = [], t: number[] = [], n = f.length;
   for (let i = 0; i < n; i += 2) {
     const j = (i + 2) % n;
     if (Math.abs(f[i] - f[j]) + Math.abs(f[i + 1] - f[j + 1]) < 1e-4) continue;
-    ring.push(f[i], f[i + 1]); t.push(tags[i / 2]);
+    p.push(f[i], f[i + 1]); t.push(tags[i / 2]);
   }
-  if (t.length < 3 || Math.abs(ringArea(ring)) < 2e-5) return null;
-  return { ring, tags: t };
+  return t.length < 3 || Math.abs(ringArea(p)) < 2e-5 ? null : { p, t };
 }
 
 /** Which edges of a cut piece lie on the cell border, i.e. face another stone. */
