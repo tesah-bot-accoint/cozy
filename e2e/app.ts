@@ -1,0 +1,27 @@
+import type { Page } from '@playwright/test';
+
+export type P = [number, number];
+export async function open(page: Page, query = '') {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto('/' + query);
+  await page.waitForFunction(() => !!window.cozy);
+  return errors;
+}
+export const toScreen = (page: Page, pts: P[], y = 0) =>
+  page.evaluate(([pts, y]) => pts.map(([x, z]) => window.cozy.view.toScreen(x, y, z)), [pts, y] as const);
+
+/** Drag the real mouse along a path on the ground. */
+export async function draw(page: Page, pts: P[], y = 0) {
+  const s = await toScreen(page, pts, y);
+  await page.mouse.move(...s[0]); await page.mouse.down();
+  for (const q of s.slice(1)) await page.mouse.move(...q, { steps: 6 });
+  await page.mouse.up();
+}
+export const walls = (page: Page) => page.evaluate(() => window.cozy.editor.doc.walls.length);
+export const stones = (page: Page) => page.evaluate(() => window.cozy.editor.world.stones().length);
+/** Let everything settle and be drawn. */
+export const settle = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+export const circle = (cx: number, cz: number, r: number, n = 24): P[] =>
+  Array.from({ length: n + 1 }, (_, i) => [cx + r * Math.cos((i / n) * 2 * Math.PI), cz + r * Math.sin((i / n) * 2 * Math.PI)]);
