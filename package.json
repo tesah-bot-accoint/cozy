@@ -1,0 +1,39 @@
+{
+  "name": "cozy",
+  "version": "0.1.0",
+  "description": "Hearthdoodle: draw with the mouse and a little stone village builds itself.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test --trace off",
+    "test": "npm run test:unit && npm run test:e2e"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tesah-bot-accoint/cozy.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tesah-bot-accoint/cozy/issues"
+  },
+  "homepage": "https://github.com/tesah-bot-accoint/cozy#readme",
+  "dependencies": {
+    "clipper-lib": "^6.4.2",
+    "earcut": "^3.3.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  }
+}

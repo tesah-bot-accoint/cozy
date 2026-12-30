@@ -1,0 +1,187 @@
+// Finds the ground that walls enclose. A fine grid answers "is this spot indoors?" quickly and
+// tells which walls surround a room; the room's exact outline then comes from those walls.
+import type { Paths } from 'clipper-lib';
+import { boolean, buffer, ctIntersection, fromPath, jtMiter, offset, ringAround, toPath } from './clip.ts';
+import { GRID_HALF, HALF, TILE } from './constants.ts';
+import { distSeg2, inRing, len } from './geom.ts';
+
+export interface SegLike { uid: number; ax: number; az: number; bx: number; bz: number }
+export interface Room { id: number; /** Inside plus the walls around it, flat ring. */ outline: number[]; /** Just the floor. */ floor: number[] }
+
+const N = 50, CELL = TILE / N;
+export const NT = Math.ceil((GRID_HALF * 2) / TILE);
+/** Walls count as this much thicker here, so hairline slits do not keep a room open. */
+export const SEAL = HALF + 0.07;
+const MIN_AREA = 0.1;
+
+interface Raster { label: Uint16Array; n: number; /** Cells per label. */ size: number[] }
+const EMPTY: Raster = { label: new Uint16Array(N * N).fill(1), n: 1, size: [N * N] };
+
+export class Rooms {
+  private raster: Raster[] = new Array(NT * NT).fill(EMPTY);
+  private base = new Int32Array(NT * NT + 1);
+  /** Room number per label, 0 = outdoors. */
+  private roomOf: Int32Array = new Int32Array(NT * NT + 1);
+  private byMembers = new Map<string, Room | null>();
+  private byWalls = new Map<string, Room[]>();
+  private nextId = 1;
+  list: Room[] = [];
+
+  /** Tiles whose grid may change when this segment does, and those of rooms that look at it. */
+  static tilesOf(s: SegLike, add: (t: number) => void) {
+    const at = (v: number) => Math.max(0, Math.min(NT - 1, Math.floor((v + GRID_HALF) / TILE)));
+    const x1 = at(Math.max(s.ax, s.bx) + SEAL + 0.15), z1 = at(Math.max(s.az, s.bz) + SEAL + 0.15);
+    for (let i = at(Math.min(s.ax, s.bx) - SEAL - 0.15); i <= x1; i++) for (let j = at(Math.min(s.az, s.bz) - SEAL - 0.15); j <= z1; j++) add(i * NT + j);
+  }
+
+  private node(x: number, z: number): number {
+    const cx = Math.floor((x + GRID_HALF) / CELL), cz = Math.floor((z + GRID_HALF) / CELL);
+    if (cx < 0 || cz < 0 || cx >= NT * N || cz >= NT * N) return -1;
+    const t = Math.floor(cx / N) * NT + Math.floor(cz / N), l = this.raster[t].label[(cx % N) * N + (cz % N)];
+    return l ? this.base[t] + l - 1 : -1;
+  }
+  /** Is this spot inside a room? (False on the walls themselves.) */
+  indoors(x: number, z: number): boolean { const n = this.node(x, z); return n >= 0 && this.roomOf[n] > 0; }
+
+  private draw(t: number, segs: SegLike[]): Raster {
+    if (!segs.length) return EMPTY;
+    const x0 = Math.floor(t / NT) * TILE - GRID_HALF + CELL / 2, z0 = (t % NT) * TILE - GRID_HALF + CELL / 2;
+    const label = new Uint16Array(N * N).fill(65535), R2 = SEAL * SEAL;
+    for (const s of segs) {
+      const lo = (v: number, o: number) => Math.max(0, Math.ceil((v - SEAL - o) / CELL)), hi = (v: number, o: number) => Math.min(N - 1, Math.floor((v + SEAL - o) / CELL));
+      const i1 = hi(Math.max(s.ax, s.bx), x0), j0 = lo(Math.min(s.az, s.bz), z0), j1 = hi(Math.max(s.az, s.bz), z0);
+      for (let i = lo(Math.min(s.ax, s.bx), x0); i <= i1; i++) for (let j = j0; j <= j1; j++)
+        if (label[i * N + j] && distSeg2(x0 + i * CELL, z0 + j * CELL, s.ax, s.az, s.bx, s.bz) < R2) label[i * N + j] = 0;
+    }
+    let n = 0;
+    const size: number[] = [], stack: number[] = [];
+    for (let k = 0; k < N * N; k++) {
+      if (label[k] !== 65535) continue;
+      label[k] = ++n; stack.push(k);
+      let cells = 0;
+      while (stack.length) {
+        const q = stack.pop()!, j = q % N;
+        cells++;
+        const go = (p: number) => { if (label[p] === 65535) { label[p] = n; stack.push(p); } };
+        if (q >= N) go(q - N);
+        if (q < N * (N - 1)) go(q + N);
+        if (j) go(q - 1);
+        if (j < N - 1) go(q + 1);
+      }
+      size.push(cells);
+    }
+    return { label, n, size };
+  }
+
+  /** near(t) lists the segments that may touch tile t, in a stable order. Returns true if any room changed. */
+  *update(dirty: Set<number>, near: (t: number) => SegLike[]): Generator<void, boolean> {
+    if (!dirty.size) return false;
+    for (const t of dirty) { this.raster[t] = this.draw(t, near(t)); yield; }
+    // Join labels across tile borders.
+    let total = 0;
+    for (let t = 0; t < NT * NT; t++) { this.base[t] = total; total += this.raster[t].n; }
+    const up = new Int32Array(total);
+    for (let i = 0; i < total; i++) up[i] = i;
+    const root = (a: number) => { while (up[a] !== a) { up[a] = up[up[a]]; a = up[a]; } return a; };
+    const join = (a: number, b: number) => { a = root(a); b = root(b); if (a < b) up[b] = a; else up[a] = b; };
+    for (let t = 0; t < NT * NT; t++) {
+      const A = this.raster[t];
+      for (const [o, p, q, step] of [[t + NT, N * (N - 1), 0, 1], [(t + 1) % NT ? t + 1 : NT * NT, N - 1, 0, N]]) {
+        if (o >= NT * NT) continue;
+        const B = this.raster[o];
+        if (A === EMPTY && B === EMPTY) { join(this.base[t], this.base[o]); continue; }
+        let la = 0, lb = 0;
+        for (let k = 0; k < N; k++) {
+          const a = A.label[p + k * step], b = B.label[q + k * step];
+          if (a && b && (a !== la || b !== lb)) { join(this.base[t] + a - 1, this.base[o] + b - 1); la = a; lb = b; }
+        }
+      }
+    }
+    // Everything not connected to the far corner is a room.
+    const members = new Map<number, [number, number][]>();
+    for (let t = 0; t < NT * NT; t++) for (let l = 0; l < this.raster[t].n; l++) {
+      const r = root(this.base[t] + l);
+      if (r === 0) continue;
+      let m = members.get(r); if (!m) members.set(r, (m = [])); m.push([t, l]);
+    }
+    const seen = new Map<string, Room | null>(), seenWalls = new Map<string, Room[]>(), list: Room[] = [];
+    const roomOf = new Int32Array(total);
+    for (const m of members.values()) {
+      const key = m.map((q) => q.join('.')).join();
+      const clean = !m.some((q) => dirty.has(q[0]));
+      if (m.length === 1 && this.raster[m[0][0]].size[m[0][1]] < MIN_AREA / (CELL * CELL)) { seen.set(key, null); continue; }
+      let room = clean ? this.byMembers.get(key) : undefined;
+      if (room === undefined) { room = this.measure(m, near, seenWalls); yield; }
+      seen.set(key, room);
+      if (!room) continue;
+      if (!list.includes(room)) list.push(room);
+      for (const [t, l] of m) roomOf[this.base[t] + l] = room.id;
+    }
+    this.roomOf = roomOf;
+    this.byMembers = seen;
+    for (const [k, r] of this.byWalls) if (!seenWalls.has(k) && r.some((q) => list.includes(q))) seenWalls.set(k, r);
+    this.byWalls = seenWalls;
+    const changed = list.length !== this.list.length || list.some((r, i) => r !== this.list[i]);
+    this.list = list;
+    return changed;
+  }
+
+  private measure(m: [number, number][], near: (t: number) => SegLike[], seenWalls: Map<string, Room[]>): Room | null {
+    const mine = new Set(m.map(([t, l]) => this.base[t] + l)), all = new Map<number, SegLike>();
+    for (const t of new Set(m.map((q) => q[0]))) for (const s of near(t)) Rooms.tilesOf(s, (q) => { if (q === t) all.set(s.uid, s); }); // only walls whose changes would send us back here
+    const around: SegLike[] = [];
+    for (const s of all.values()) {
+      const dx = s.bx - s.ax, dz = s.bz - s.az, l = len(dx, dz), k = Math.max(1, Math.ceil(l / 0.3));
+      let hit = false;
+      for (let i = 0; i <= k && !hit; i++) for (const o of [SEAL + 0.1, -SEAL - 0.1]) {
+        const x = s.ax + (dx * i) / k - (dz / l) * o, z = s.az + (dz * i) / k + (dx / l) * o;
+        if (mine.has(this.node(x, z))) { hit = true; break; }
+      }
+      if (hit) around.push(s);
+    }
+    const order = (a: SegLike, b: SegLike) => a.ax - b.ax || a.az - b.az || a.bx - b.bx || a.bz - b.bz;
+    around.sort(order);
+    const at = this.spot(m[0]);
+    const look = (segs: SegLike[]): Room | null => {
+      const key = segs.map((s) => s.uid).join();
+      let known = seenWalls.get(key) ?? this.byWalls.get(key);
+      seenWalls.set(key, (known ??= []));
+      let room = known.find((r) => inRing(r.floor, at[0], at[1])) ?? null;
+      if (!room) { const found = trace(segs, at); if (found) known.push((room = { id: this.nextId++, ...found })); }
+      return room;
+    };
+    return look(around) ?? look([...all.values()].sort(order));
+  }
+
+  /** The middle of some grid cell with this label. */
+  private spot([t, l]: [number, number]): [number, number] {
+    const k = this.raster[t].label.indexOf(l + 1);
+    return [Math.floor(t / NT) * TILE - GRID_HALF + (Math.floor(k / N) + 0.5) * CELL, (t % NT) * TILE - GRID_HALF + ((k % N) + 0.5) * CELL];
+  }
+}
+
+/** Chain segments that follow each other into longer lines. */
+function chain(segs: SegLike[]): Paths {
+  const from = new Map<string, SegLike>(), ends = new Set<string>(), used = new Set<SegLike>(), out: Paths = [];
+  for (const s of segs) { from.set(`${s.ax},${s.az}`, s); ends.add(`${s.bx},${s.bz}`); }
+  const follow = (s: SegLike | undefined) => {
+    if (!s || used.has(s)) return;
+    const line = toPath([s.ax, s.az]);
+    for (; s && !used.has(s); s = from.get(`${s.bx},${s.bz}`)) { used.add(s); line.push(...toPath([s.bx, s.bz])); }
+    out.push(line);
+  };
+  for (const s of segs) if (!ends.has(`${s.ax},${s.az}`)) follow(s);
+  for (const s of segs) follow(s);
+  return out;
+}
+
+function trace(segs: SegLike[], at: [number, number]): { outline: number[]; floor: number[] } | null {
+  const rings = buffer(chain(segs), SEAL, 0.01), [x, z] = at;
+  const back = ringAround(rings, -1, MIN_AREA, x, z), edge = ringAround(rings, 1, MIN_AREA, x, z);
+  if (!back || !edge) return null;
+  const hole = back.slice().reverse();
+  // Grow the inside over its walls. The mitre reaches into sharp corners; the outer edge of the
+  // walls limits it, and it in turn leaves out walls that lead away from the house.
+  const outline = ringAround(boolean(ctIntersection, offset([hole], SEAL * 2, jtMiter, 25), [edge]), 1, 0, x, z);
+  return outline ? { outline: fromPath(outline), floor: fromPath(hole) } : null;
+}
