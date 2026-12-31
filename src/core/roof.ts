@@ -112,7 +112,8 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       const at = u0 + du * r, x = s.x + s.ux * at - s.uz * run * r, z = s.z + s.uz * at + s.ux * run * r, d = run * r - 0.02;
       if (d <= 0) return true;
       for (let j = 0; j < list.length; j++) {
-        if (j === i) continue;
+        // Specks have no slope worth the name, and may point anywhere.
+        if (j === i || list[j].l < 0.03) continue;
         // At an inner corner a slope carries on past the end of its side, up to the valley.
         const q = list[j], X = x - q.x, Z = z - q.z, h = Z * q.ux - X * q.uz;
         if (h >= d || h <= -d) continue;
@@ -172,20 +173,24 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     // If even more than a row fits simply, no wing ends here and no tile can reach the other side.
     const wide = moveSides(f, -1.3 * step) !== null, list = sides(f, step), [low, top] = wide ? [1.2, 1.2] : ridges(f, list, step);
     let inner: Paths = [], last = false, simple = false;
+    // Only this one is sure to have the same corners in the same order.
+    const moved = wide ? moveSides(f, -step, 3) : null;
     if (low < 1.15 && (top - low) * step > 0.02) {
       // A wing ends before the rest does. Stop just short of its ridge, so that a thin strip of it
       // stays in the outline and holds the slope up.
-      inner = cut(step * low - 0.02, 1e-5);
+      inner = cut(step * low - 0.02, 1e-5).map((q) => tidy(q, 0.008)).filter((q) => q.length > 2);
       if (inner.length) step = step * low - 0.02;
     }
+    if (moved) {
+      const q = toPath(moved);
+      if (area(q) > 0.002 && tidy(q, 0.03).length === q.length) { inner = [q]; simple = true; }
+    }
     if (!inner.length && (low >= 1.15 || top >= 1)) {
-      const raw = cut(step, 0.002);
-      inner = raw.map((q) => tidy(q, 0.03)).filter((q) => q.length > 2 && area(q) > 0.002);
-      if (wide && raw.length === 1 && inner.length === 1 && inner[0].length === raw[0].length) { inner = raw; simple = true; }
+      inner = cut(step, 0.002).map((q) => tidy(q, 0.03)).filter((q) => q.length > 2 && area(q) > 0.002);
     }
     if (inner.length > 1 && step > 0.15) {
       // The outline splits in two on the way. A shorter row follows that more closely.
-      const t = cut(step / 2, 1e-5);
+      const t = cut(step / 2, 1e-5).map((q) => tidy(q, 0.008)).filter((q) => q.length > 2);
       if (t.length) { step /= 2; inner = t; }
     }
     if (!inner.length) {

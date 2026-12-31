@@ -70,11 +70,17 @@ Walls, moving, openings, plants, saving and undo survived. Three roof problems, 
 Walls, openings, plants, saving, undo and touch survived. Three roof problems, now in `app5.breaker.test.ts`: where two walls met at a shallow angle the roof shot out up to 18 m past the house (about 5% of random overlapping houses; roofs are now cut back to the walls they stand on); a narrow loop lost its whole roof when one spot of it lay under another room (now judged by spots all over it); a tiny square of four separate walls got no roof (small gaps the grid cannot measure are now looked at closely). While fixing, the older tests caught a needle-sharp corner losing its cover and a slow step for long closed scribbles; both fixed.
 Speed: plain rows of a roof are built without a triangulation library, ivy regrows only near ground that really changed.
 
+### Whole-app review (eighth review)
+Walls, openings, plants, saving and undo survived. Two roof problems, now in `app6.breaker.test.ts`: narrow arms, wedges and slots between walls (4 to 14 cm of free floor) stayed bare; loose sheets hung between joined houses (about 1% of random pairs; caused by the seventh round's shortcut for plain rows, which joined corners by number even when the outline came from the general library).
+Fixes: ground that walls and known rooms close in but no roof covers is now looked for directly and traced exactly; plain rows are only used when every corner was moved by hand, and an outline that crosses itself is refused.
+Found on the way: a side a few millimetres long could leave a whole row without tiles (7.6 m2 in one case); one step in a very big room took 14 ms (now three steps); with less luck than usual the speed tests went over 16 ms.
+Speed: sides that run out are now handled by hand too (checked against the library in `clip.test.ts`), stones are 0.80 m long on average instead of 0.74. Tried and dropped: a longer rehearsal at start (no gain), taller roof rows (left patches without tiles).
+
 ## Next
 Whole-app review again until it finds nothing, then the fresh-copy check twice in a row.
 
 ## Open issue
-With 200 sections, ordinary edits take up to about 15 ms in total. Very large single edits go over 16 ms in total: from roughly 20 m of round wall or 30 m of straight wall drawn in one go (a 25 m circle 17 ms, a 31 m circle 21 ms, a 70 m wall 22 ms). The app spreads this over frames, and the longest single step is under 2 ms, so nothing blocks. The total is still over the limit. Timings on the test machine vary by up to 2x from moment to moment.
+With 200 sections, ordinary edits take up to 11-14 ms in total. Very large single edits go over 16 ms in total: from roughly 20 m of round wall or 30 m of straight wall drawn in one go. Measured right across the village: a 60 m straight wall 27 ms, a 20 m wide circle 32 ms, a 28 m wide circle 66 ms, a very long scribble 47 ms. The app spreads this over frames in slices of about 5 ms; the longest single step is 5 ms, so nothing blocks, but the total is over the limit. Timings on the test machine vary by up to 2x from moment to moment, so a speed test can fail there now and then (seen in 1 of 8 runs) and pass when run again.
 
 ## Choices made
 - Name: Hearthdoodle. Look: a toy on a round felt board, rosy stone, plum and teal accents.
