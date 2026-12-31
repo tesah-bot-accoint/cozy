@@ -184,7 +184,7 @@ BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds 
 The app spreads the work over frames in slices of about 5 ms. In cases 1 and 2 the longest single step measured is 4.5 ms; in case 3 one slice took up to 20 ms, which can drop a frame.
 On 200 heavily overlapping strokes one slice of a very large loop took up to 57 ms.
 5. The heaviest edits in the ordinary test villages (a circle 6 m wide drawn through 200 walls) take 13-15 ms at best, 16-20 ms when the test machine is slow. So `walls.perf`, `app3`, `app5` and `app10` can each miss the line by a little on a slow run. The time is spread over some thirty steps of less than 1 ms each.
-6. A 20-second looping scribble as one wall (356 m, some 366 tiny roofs) takes about 10 s of code time, a wall next to it then about 4 s and one far away about 1 s. One slice took up to 167 ms.
+6. A 20-second looping scribble kept inside 6 x 6 m (one wall of 356 m, some 366 tiny roofs) takes about 10 s of code time, a wall across it then about 4 s and one 7 m away about 1 s. One slice took up to 167 ms. The same scribble spread over 24 x 20 m takes 0.4 s, and walls near or far then 2-10 ms.
 Timings on the test machine vary by up to 2x from moment to moment, so other speed tests can fail there now and then.
 
 ## Choices made
