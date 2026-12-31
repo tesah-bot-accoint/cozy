@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); other findings of review 13 fixed, in review 14 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | thirteenth review fixed, in review 14 | 8 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | nothing found in reviews 12 and 13, in review 14 | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | nothing found in reviews 12 and 13, in review 14 | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | thirteenth review fixed, in review 14 | 1 | `tests/save.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); other findings of review 14 fixed, in review 15 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | fourteenth review fixed, in review 15 | 8 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | nothing found in reviews 12 to 14, in review 15 | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | nothing found in reviews 12 to 14, in review 15 | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | fourteenth review fixed, in review 15 | 1 | `tests/save.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -116,8 +116,16 @@ Windows and doors, plants: nothing found. Now in `app11.breaker.test.ts` (scenes
 - That brought out an older fault: a door that had to slide looked for room around doors that had only just come back. Those now wait. Fixed.
 - Speed on more kinds of dense boards: see Open issue.
 
+### Whole-app review (fourteenth review)
+Windows and doors, plants: nothing found. Now in `app12.breaker.test.ts` (scenes in `tests/data/gaps2.json`):
+- A triangle's corner pulled exactly onto another corner made the whole save unreadable. Such a pull is now refused. Fixed.
+- Found on the way, and likelier: a small ring drawn a little more than once round could end exactly on its first point, with the same result (3 of 20,000 rings). Fixed in the stroke.
+- Gaps of up to 5.3% in 5 of 5,000 scenes. The real cause, also of the 6.9% before: pieces of stone under 0.2 cm2 were thrown away where walls cross. Now only those under 0.02 cm2 are. The widest gap in those scenes halved, to about 2.8%. Fixed.
+- A loop with only a 3 cm crack of floor inside had no roof. Fixed.
+- `circles drawn anywhere in a village` takes 13-15.5 ms here and went over 16 ms in 1 of 4 runs. Compared in turns with the version before, the speed is the same.
+
 ## Next
-Review 14, fix what it finds, then the fresh-copy check twice in a row.
+Review 15, fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:
@@ -146,6 +154,8 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 - Same seed, same plants: grass and flowers never move, they only make way. `?seed=5` in the address picks another meadow; each seed keeps its own scene.
 - Moving a wall: another wall that crosses it and ends within 1.5 m counts as joined and comes along.
 - In the sharpest roof folds a smooth spot of up to 0.25 square metres may stay without tiles (tested on 500 random L- and T-shapes). The roof below it is whole.
+- A floor less than 2 cm wide counts as solid wall and gets no roof.
+- Known limit: where a stub of wall cuts off a tiny pocket inside a pointed corner, up to 0.07 m2 of wall top beside it can stay without roof (1 of about 1,100 random scenes).
 - Curves may be 1.5 cm off the drawn line, so that they need fewer points.
 - When a wall moves, a door or window that no longer fits slides to the nearest place with room.
 - Opening a file asks first if there is something on the board. A kept scene that cannot be read is put aside, not deleted.

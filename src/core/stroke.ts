@@ -170,7 +170,9 @@ export function strokeToPath(raw: readonly Pt[], doc: Doc): { pts: Pt[]; closed:
     const r: Pt = [round(q[0]), round(q[1])], l = pts[pts.length - 1];
     if (!l || Math.hypot(r[0] - l[0], r[1] - l[1]) > 0.04) pts.push(r);
   }
-  const closed = !!loop && pts.length >= 3;
+  // The end of a loop may have come to lie on its beginning.
+  if (loop) while (pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) <= 0.04) pts.pop();
+  const closed = !!loop && pts.length >= 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) > 0.04;
   if (pts.length < 2 || pathLength(pts, closed) < MIN_LENGTH) return null;
   return { pts, closed };
 }

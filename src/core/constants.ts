@@ -7,7 +7,7 @@ export const COURSE_Y: number[] = COURSES.reduce((a, h) => [...a, a[a.length - 1
 export const WALL_HEIGHT = COURSE_Y[COURSES.length];
 export const STONE_LENGTH = 0.8;
 /** Mortar joint. Where joints meet the hole is wider than one joint, so this stays well below the 5% limit. */
-export const GAP = 0.0055;
+export const GAP = 0.0048;
 /** Seeds of different walls never sit closer than this. */
 export const MIN_SEED = 0.4;
 /**

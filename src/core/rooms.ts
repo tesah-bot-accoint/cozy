@@ -578,11 +578,15 @@ export class Rooms {
       const f = fromPath(p);
       // Spots just inside its edge, all the way round.
       const all: [number, number][] = [], spots: [number, number][] = [];
-      for (let i = 0; i < f.length; i += 2) {
-        const x = f[i], z = f[i + 1], dx = f[(i + 2) % f.length] - x, dz = f[(i + 3) % f.length] - z, l = len(dx, dz), k = Math.ceil(l / 0.25);
-        for (let q = 0; q < k; q++) all.push([x + (dx * (q + 0.5)) / k + (dz / l) * 0.02, z + (dz * (q + 0.5)) / k - (dx / l) * 0.02]);
+      for (const deep of [0.02, 0.004]) {
+        for (let i = 0; i < f.length; i += 2) {
+          const x = f[i], z = f[i + 1], dx = f[(i + 2) % f.length] - x, dz = f[(i + 3) % f.length] - z, l = len(dx, dz), k = Math.ceil(l / 0.25);
+          for (let q = 0; q < k; q++) all.push([x + (dx * (q + 0.5)) / k + (dz / l) * deep, z + (dz * (q + 0.5)) / k - (dx / l) * deep]);
+        }
+        for (let i = 0; i < all.length; i += Math.ceil(all.length / 60)) if (inRing(f, all[i][0], all[i][1])) spots.push(all[i]);
+        if (spots.length) break;
+        all.length = 0; // A mere crack: closer to the edge, then.
       }
-      for (let i = 0; i < all.length; i += Math.ceil(all.length / 60)) if (inRing(f, all[i][0], all[i][1])) spots.push(all[i]);
       const at = spots[0];
       const found = at && around(lines, rings, at, R);
       if (found) got.push({ spots, room: { id: this.nextId++, ...trimmed(found) } });

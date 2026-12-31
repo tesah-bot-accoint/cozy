@@ -631,7 +631,7 @@ function clean({ p: f, t: tags }: Ring): Ring | null {
     if (Math.abs(f[i] - f[j]) + Math.abs(f[i + 1] - f[j + 1]) < 1e-4) continue;
     p.push(f[i], f[i + 1]); t.push(tags[i / 2]);
   }
-  return t.length < 3 || Math.abs(ringArea(p)) < 2e-5 ? null : { p, t };
+  return t.length < 3 || Math.abs(ringArea(p)) < 2e-6 ? null : { p, t };
 }
 
 /** Which edges of a cut piece lie on the cell border, i.e. face another stone. */
