@@ -43,7 +43,9 @@ function simplify(p: Path): Path {
  */
 function mend(t: number[], f: number[], m: number) {
   const level = (p: number) => p < m, side = (p: number, q: number, r: number) => (f[2 * q] - f[2 * p]) * (f[2 * r + 1] - f[2 * p + 1]) - (f[2 * q + 1] - f[2 * p + 1]) * (f[2 * r] - f[2 * p]);
-  for (let round = 0, again = true; again && round < 12; round++) {
+  // Without such a triangle there is nothing to mend.
+  const shelf = () => { for (let k = 0; k < t.length; k += 3) if (level(t[k]) === level(t[k + 1]) && level(t[k]) === level(t[k + 2])) return true; return false; };
+  for (let round = 0, again = true; again && round < 12 && shelf(); round++) {
     again = false;
     const at = new Map<number, number>();
     for (let k = 0; k < t.length; k++) at.set(t[k] * 65536 + t[k - (k % 3) + ((k + 1) % 3)], k);
@@ -78,6 +80,11 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       const ccw = (flat[2 * b] - flat[2 * a]) * (flat[2 * c + 1] - flat[2 * a + 1]) - (flat[2 * b + 1] - flat[2 * a + 1]) * (flat[2 * c] - flat[2 * a]) > 0;
       if (ccw === up) idx.push(o + a, o + c, o + b); else idx.push(o + a, o + b, o + c);
     }
+  };
+  /** The same where the inner outline is the outer one with every corner moved. */
+  const strip = (outer: number[], yo: number, inner: number[], yi: number) => {
+    const o = ring(outer, yo), h = ring(inner, yi), n = outer.length / 2;
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; idx.push(o + i, h + i, h + j, o + i, h + j, o + j); }
   };
   interface Side { x: number; z: number; ux: number; uz: number; l: number; a: number; b: number; part: number }
   /** The sides of an outline, with how much each loses at its corners on its way up the slope: a hip takes some, a valley gives some. */
@@ -164,14 +171,18 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     const f = fromPath(p), cut = (d: number, tiny: number) => offset([p], -d, jtMiter, 3).filter((q) => area(q) > tiny);
     // If even more than a row fits simply, no wing ends here and no tile can reach the other side.
     const wide = moveSides(f, -1.3 * step) !== null, list = sides(f, step), [low, top] = wide ? [1.2, 1.2] : ridges(f, list, step);
-    let inner: Paths = [], last = false;
+    let inner: Paths = [], last = false, simple = false;
     if (low < 1.15 && (top - low) * step > 0.02) {
       // A wing ends before the rest does. Stop just short of its ridge, so that a thin strip of it
       // stays in the outline and holds the slope up.
       inner = cut(step * low - 0.02, 1e-5);
       if (inner.length) step = step * low - 0.02;
     }
-    if (!inner.length && (low >= 1.15 || top >= 1)) inner = cut(step, 0.002).map((q) => tidy(q, 0.03)).filter((q) => q.length > 2 && area(q) > 0.002);
+    if (!inner.length && (low >= 1.15 || top >= 1)) {
+      const raw = cut(step, 0.002);
+      inner = raw.map((q) => tidy(q, 0.03)).filter((q) => q.length > 2 && area(q) > 0.002);
+      if (wide && raw.length === 1 && inner.length === 1 && inner[0].length === raw[0].length) { inner = raw; simple = true; }
+    }
     if (inner.length > 1 && step > 0.15) {
       // The outline splits in two on the way. A shorter row follows that more closely.
       const t = cut(step / 2, 1e-5);
@@ -189,7 +200,7 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       step = a;
     }
     const y = y0 + lift(d), y1 = y0 + lift(d + step);
-    band(f, y, inner.map(fromPath), y1, true);
+    if (simple) strip(f, y, fromPath(inner[0]), y1); else band(f, y, inner.map(fromPath), y1, true);
     if (step > 0.015) row(f, sides(f, step), y, step, y1 - y, last, wide);
     for (const q of inner) if (last) band(fromPath(q), y1, [], 0, true); else todo.push({ p: q, d: d + step, k: k + 1 });
   }

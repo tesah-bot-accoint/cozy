@@ -156,10 +156,9 @@ export class World {
       const near = (t: number) => this.gather((Math.floor(t / NT) + 0.5) * TILE - GRID_HALF, ((t % NT) + 0.5) * TILE - GRID_HALF, TILE * Math.SQRT1_2 + 0.5);
       if (yield* this.rooms.update(ground, near, this.doc.walls)) this.todo.roofs = true;
       ground.clear();
-      for (const [t, rooms] of this.rooms.flipped) {
+      for (const [t, box] of this.rooms.flipped) {
         this.todo.plants.add(t);
-        const x = Math.floor(t / NT) * TILE - GRID_HALF, z = (t % NT) * TILE - GRID_HALF;
-        if (rooms) this.wiltNear(x, z, x + TILE, z + TILE, IVY_REACH, true);
+        if (box) this.wiltNear(box.x0, box.z0, box.x1, box.z1, IVY_REACH, true);
       }
       this.rooms.flipped.clear();
     }

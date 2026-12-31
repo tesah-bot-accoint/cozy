@@ -66,6 +66,10 @@ Speed: simple outlines are offset by moving their corners, walls beside a room a
 ### Whole-app review (sixth review)
 Walls, moving, openings, plants, saving and undo survived. Three roof problems, now in `app4.breaker.test.ts`: loops under about 1 m across often got no roof (the 10 cm grid missed them; narrow closed walls are now also traced one by one); roofs with slanted inner corners had level shelves (triangles between two rows are now turned so they connect both rows, and a row that splits in two is halved); large patches beside sharp inner corners had no tiles (tiles at a valley now go straight up and disappear under the other slope). The new tests compare every roof with the ideal shape (within 25 cm) and look for untiled patches.
 
+### Whole-app review (seventh review)
+Walls, openings, plants, saving, undo and touch survived. Three roof problems, now in `app5.breaker.test.ts`: where two walls met at a shallow angle the roof shot out up to 18 m past the house (about 5% of random overlapping houses; roofs are now cut back to the walls they stand on); a narrow loop lost its whole roof when one spot of it lay under another room (now judged by spots all over it); a tiny square of four separate walls got no roof (small gaps the grid cannot measure are now looked at closely). While fixing, the older tests caught a needle-sharp corner losing its cover and a slow step for long closed scribbles; both fixed.
+Speed: plain rows of a roof are built without a triangulation library, ivy regrows only near ground that really changed.
+
 ## Next
 Whole-app review again until it finds nothing, then the fresh-copy check twice in a row.
 

@@ -1,13 +1,13 @@
 // Finds the ground that walls enclose. A fine grid answers "is this spot indoors?" quickly and
 // tells which walls surround a room; the room's exact outline then comes from those walls.
-import type { Paths } from 'clipper-lib';
-import { area, buffer, fromPath, jtMiter, offset, ringAround, SCALE, tidy, toPath } from './clip.ts';
+import type { Path, Paths } from 'clipper-lib';
+import { area, boolean, buffer, ctIntersection, fromPath, inPath, jtMiter, offset, ringAround, SCALE, tidy, toPath } from './clip.ts';
 import { GRID_HALF, HALF, TILE } from './constants.ts';
 import { distSeg2, inRing, len } from './geom.ts';
 
 export interface SegLike { uid: number; /** Which wall, and which piece of it. */ w: number; i: number; ax: number; az: number; bx: number; bz: number }
 export interface Loop { readonly pts: readonly (readonly [number, number])[]; readonly closed: boolean }
-export interface Room { id: number; /** Inside plus the walls around it, flat ring. */ outline: number[]; /** Just the floor. */ floor: number[] }
+export interface Room { id: number; /** Inside plus the walls around it, flat ring. */ outline: number[]; /** Just the floor. */ floor: number[]; /** The outline before it was cut back to the walls, if it was. */ raw?: number[]; trim?: () => number[]; /** Other tiles whose walls it depends on. */ needs?: Set<number> }
 
 const N = 50, CELL = TILE / N;
 export const NT = Math.ceil((GRID_HALF * 2) / TILE);
@@ -20,7 +20,9 @@ const BROAD = 0.4;
 /** Up to this many cells it is not worth searching far and wide for an outline that was not found nearby. */
 const POCKET = 20;
 
-interface Raster { label: Uint16Array; n: number; /** Cells per label. */ size: number[]; /** Per label, how deep its deepest cell lies and which one that is. */ deep?: [number, number][] }
+/** A room the grid itself cannot see, and some spots all over it. */
+interface Nook { spots: [number, number][]; room: Room }
+interface Raster { pockets?: Nook[]; label: Uint16Array; n: number; /** Cells per label. */ size: number[]; /** Per label, how deep its deepest cell lies and which one that is. */ deep?: [number, number][] }
 /** Per label a cell well inside it: halfway along both its row and its column, where the shorter of the two is longest. */
 function deepest({ label, n }: Raster): [number, number][] {
   const best = Array.from({ length: n }, (): [number, number] => [-1, 0]);
@@ -37,8 +39,10 @@ function deepest({ label, n }: Raster): [number, number][] {
   }
   return best;
 }
-const STACK = new Int32Array(N * N);
+const STACK = new Int32Array(N * N), OPEN = new Uint8Array(N * N), PATCH = new Int32Array(40);
 const EMPTY: Raster = { label: new Uint16Array(N * N).fill(1), n: 1, size: [N * N] };
+
+export interface Box { x0: number; x1: number; z0: number; z1: number }
 
 export class Rooms {
   private raster: Raster[] = new Array(NT * NT).fill(EMPTY);
@@ -73,18 +77,23 @@ export class Rooms {
 
   /** Per tile, which of its areas are enclosed. */
   private inside: string[] = new Array(NT * NT).fill('0');
-  /** Tiles where that changed, and whether there is or was any room there. Whoever uses them empties the list. */
-  readonly flipped = new Map<number, boolean>();
+  /** Per tile and cell, 1 if enclosed. */
+  private cells: (Uint8Array | null)[] = new Array(NT * NT).fill(null);
+  /** Tiles that changed, with the box around all ground that became enclosed or open. Whoever uses them empties the list. */
+  readonly flipped = new Map<number, Box | null>();
 
   private draw(t: number, segs: SegLike[]): Raster {
     if (!segs.length) return EMPTY;
     const x0 = Math.floor(t / NT) * TILE - GRID_HALF + CELL / 2, z0 = (t % NT) * TILE - GRID_HALF + CELL / 2;
-    const label = new Uint16Array(N * N).fill(65535), R2 = SEAL * SEAL;
+    const label = new Uint16Array(N * N).fill(65535), R2 = SEAL * SEAL, H2 = (HALF + 0.01) ** 2, open = OPEN.fill(1);
     for (const s of segs) {
       const lo = (v: number, o: number) => Math.max(0, Math.ceil((v - SEAL - o) / CELL)), hi = (v: number, o: number) => Math.min(N - 1, Math.floor((v + SEAL - o) / CELL));
       const i1 = hi(Math.max(s.ax, s.bx), x0), j0 = lo(Math.min(s.az, s.bz), z0), j1 = hi(Math.max(s.az, s.bz), z0);
-      for (let i = lo(Math.min(s.ax, s.bx), x0); i <= i1; i++) for (let j = j0; j <= j1; j++)
-        if (label[i * N + j] && distSeg2(x0 + i * CELL, z0 + j * CELL, s.ax, s.az, s.bx, s.bz) < R2) label[i * N + j] = 0;
+      for (let i = lo(Math.min(s.ax, s.bx), x0); i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        if (!open[i * N + j]) continue;
+        const d = distSeg2(x0 + i * CELL, z0 + j * CELL, s.ax, s.az, s.bx, s.bz);
+        if (d < R2) { label[i * N + j] = 0; if (d < H2) open[i * N + j] = 0; }
+      }
     }
     let n = 0;
     const size: number[] = [];
@@ -102,7 +111,30 @@ export class Rooms {
       }
       size.push(cells);
     }
-    return { label, n, size };
+    // Cells between walls that nearly touch belong to no area. Where such a patch lies all by itself, look closer.
+    const pockets: Nook[] = [], big = (k: number) => label[k] > 0 && size[label[k] - 1] >= MIN_CELLS;
+    for (let k = 0; k < N * N; k++) {
+      if (!open[k] || big(k)) continue;
+      STACK[0] = k; open[k] = 0;
+      let top = 1, cells = 0, alone = true, sx = 0, sz = 0;
+      while (top) {
+        const q = STACK[--top], j = q % N, i = (q - j) / N;
+        if (cells < PATCH.length) PATCH[cells] = q;
+        cells++; sx += i; sz += j;
+        const v0 = j ? j - 1 : 0, v1 = j < N - 1 ? j + 1 : j, u1 = i < N - 1 ? i + 1 : i;
+        for (let u = i ? i - 1 : 0; u <= u1; u++) for (let v = v0; v <= v1; v++) {
+          const o = u * N + v;
+          if (!open[o]) continue;
+          if (big(o)) alone = false; else { open[o] = 0; STACK[top++] = o; }
+        }
+      }
+      if (!alone || cells > PATCH.length) continue;
+      const mx = sx / cells, mz = sz / cells, q = [...PATCH.subarray(0, cells)].sort((a, b) => Math.hypot(Math.floor(a / N) - mx, (a % N) - mz) - Math.hypot(Math.floor(b / N) - mx, (b % N) - mz) || a - b)[0];
+      const at: [number, number] = [x0 + Math.floor(q / N) * CELL, z0 + (q % N) * CELL];
+      const lines = chain(segs.filter((s) => distSeg2(at[0], at[1], s.ax, s.az, s.bx, s.bz) < 2.25)), room = around(lines, buffer(lines, HALF + 0.01, 0.02), at, HALF + 0.01, 0.02);
+      if (room && room.floor.every((v, i) => Math.abs(v - at[i % 2]) < 1)) pockets.push({ spots: [at], room: { id: this.nextId++, ...trimmed(room) } });
+    }
+    return { label, n, size, pockets };
   }
 
   /** near(t) lists the segments that may touch tile t, in a stable order. Returns true if any room changed. */
@@ -156,6 +188,7 @@ export class Rooms {
       const clean = !m.some((q) => dirty.has(q[0]));
       if (m.length === 1 && this.raster[m[0][0]].size[m[0][1]] < MIN_CELLS) { seen.set(key, null); continue; }
       let room = clean ? this.byMembers.get(key) : undefined;
+      if (room?.needs) for (const t of room.needs) if (dirty.has(t)) { room = undefined; break; }
       if (room === undefined) { room = this.measure(m, near, seenWalls); yield; }
       if (!room) { if (m.reduce((a, [t, l]) => a + this.raster[t].size[l], 0) > POCKET) lost.push(m); else seen.set(key, null); continue; }
       seen.set(key, room);
@@ -171,6 +204,7 @@ export class Rooms {
         const all = new Map<number, SegLike>(), tiles = wide ? this.raster.flatMap((r, t) => (r === EMPTY ? [] : [t])) : lost.flat().map((q) => q[0]);
         for (const t of new Set(tiles)) for (const s of near(t)) all.set(s.uid, s);
         room = this.look([...all.values()].sort(order), at, seenWalls);
+        if (room) trimmed(room);
         yield;
       }
       if (!room) continue;
@@ -178,13 +212,26 @@ export class Rooms {
       for (const [t, l] of m) roomOf[this.base[t] + l] = room.id;
       lost.splice(i--, 1);
     }
-    // Loops too small or narrow for the grid.
-    for (const w of walls) for (const { at, room } of this.nooks(w)) if (!list.some((r) => inRing(r.outline, at[0], at[1]))) list.push(room);
+    // Loops too small or narrow for the grid, unless other rooms cover them completely.
+    const add = (n: Nook) => { if (!list.includes(n.room) && n.spots.some(([x, z]) => !list.some((r) => inRing(r.outline, x, z)))) list.push(n.room); };
+    for (const w of walls) for (const n of this.nooks(w)) add(n);
+    for (const r of this.raster) if (r.pockets) for (const n of r.pockets) add(n);
     this.roomOf = roomOf;
     for (let t = 0; t < NT * NT; t++) {
       let now = '';
       for (let l = 0; l < this.raster[t].n; l++) now += roomOf[this.base[t] + l] ? 1 : 0;
-      if (now !== this.inside[t] || dirty.has(t)) { this.flipped.set(t, this.flipped.get(t) || now.includes('1') || this.inside[t].includes('1')); this.inside[t] = now; }
+      if (now === this.inside[t] && !dirty.has(t)) continue;
+      this.inside[t] = now;
+      const { label } = this.raster[t], cells = (this.cells[t] ??= new Uint8Array(N * N)), x = Math.floor(t / NT) * TILE - GRID_HALF, z = (t % NT) * TILE - GRID_HALF;
+      let i0 = N, i1 = -1, j0 = N, j1 = -1;
+      for (let i = 0, k = 0; i < N; i++) for (let j = 0; j < N; j++, k++) {
+        const c = label[k] && roomOf[this.base[t] + label[k] - 1] ? 1 : 0;
+        if (c === cells[k]) continue;
+        cells[k] = c;
+        if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j;
+      }
+      const old = this.flipped.get(t), box = i1 < 0 ? null : { x0: x + i0 * CELL, x1: x + (i1 + 1) * CELL, z0: z + j0 * CELL, z1: z + (j1 + 1) * CELL };
+      this.flipped.set(t, old && box ? { x0: Math.min(old.x0, box.x0), x1: Math.max(old.x1, box.x1), z0: Math.min(old.z0, box.z0), z1: Math.max(old.z1, box.z1) } : (box ?? old ?? null));
     }
     this.byMembers = seen;
     for (const [k, r] of this.byWalls) if (!seenWalls.has(k) && r.some((q) => list.includes(q))) seenWalls.set(k, r);
@@ -208,12 +255,28 @@ export class Rooms {
     for (const s of all.values()) { const k = s.w * 65536 + s.i; if (!got.has(k) && (got.has(k - 1) || got.has(k + 1) || got.has(k - 2) || got.has(k + 2))) around.push(s); }
     around.sort(order);
     const at = this.spot(m);
-    return this.look(around, at, seenWalls) ?? this.look([...all.values()].sort(order), at, seenWalls);
+    const room = this.look(around, at, seenWalls);
+    if (!room) { const r = this.look([...all.values()].sort(order), at, seenWalls); return r && trimmed(r); }
+    if (!room.raw) return room;
+    // Its roof had to be cut back to the walls it knows. Tell it about others that stand there.
+    if (!room.needs) {
+      room.needs = new Set();
+      const raw = room.raw, k = raw.length, at = (v: number) => Math.max(0, Math.min(NT - 1, Math.floor((v + GRID_HALF) / TILE)));
+      for (let i = 0; i < k; i += 2) {
+        const dx = raw[(i + 2) % k] - raw[i], dz = raw[(i + 3) % k] - raw[i + 1], n = Math.max(1, Math.ceil(len(dx, dz)));
+        for (let q = 0; q <= n; q++) room.needs.add(at(raw[i] + (dx * q) / n) * NT + at(raw[i + 1] + (dz * q) / n));
+      }
+    }
+    for (const t of room.needs) for (const s of near(t)) all.set(s.uid, s);
+    const known = new Set(around), more = [...all.values()].filter((s) => !known.has(s) && (inRing(room.raw!, s.ax, s.az) || inRing(room.raw!, s.bx, s.bz)));
+    const full = more.length ? this.look([...around, ...more].sort(order), at, seenWalls) : room;
+    if (full && full !== room) full.needs = room.needs;
+    return trimmed(full ?? room);
   }
 
-  private small = new WeakMap<Loop, { at: [number, number]; room: Room }[]>();
+  private small = new WeakMap<Loop, Nook[]>();
   /** What a narrow closed wall encloses all by itself. */
-  private nooks(w: Loop): { at: [number, number]; room: Room }[] {
+  private nooks(w: Loop): Nook[] {
     let got = this.small.get(w);
     if (got) return got;
     this.small.set(w, (got = []));
@@ -221,21 +284,20 @@ export class Rooms {
     let round = 0;
     for (let i = 0; i < line.length; i++) { const p = line[i], q = line[(i + 1) % line.length]; round += len(q.X - p.X, q.Y - p.Y) / SCALE; }
     if (!w.closed || Math.abs(area(line)) > BROAD * round) return got;
-    const R = HALF + 0.01, rings = buffer([[...line, line[0]]], R, 0.02);
+    const R = HALF + 0.01, lines = [[...line, line[0]]], rings = buffer(lines, R, 0.02);
     for (const p of rings) {
       if (area(p) > -MIN_AREA) continue;
       const f = fromPath(p);
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, best = 0, at: [number, number] | null = null;
-      for (let i = 0; i < f.length; i += 2) { x0 = Math.min(x0, f[i]); x1 = Math.max(x1, f[i]); z0 = Math.min(z0, f[i + 1]); z1 = Math.max(z1, f[i + 1]); }
-      for (let i = 0; i < 60; i++) for (let j = 0; j < 60; j++) {
-        const x = x0 + ((x1 - x0) * (i + 0.5)) / 60, z = z0 + ((z1 - z0) * (j + 0.5)) / 60;
-        if (!inRing(f, x, z)) continue;
-        let d = Infinity;
-        for (let k = 0; k < f.length; k += 2) d = Math.min(d, distSeg2(x, z, f[k], f[k + 1], f[(k + 2) % f.length], f[(k + 3) % f.length]));
-        if (d > best) { best = d; at = [x, z]; }
+      // Spots just inside its edge, all the way round.
+      const all: [number, number][] = [], spots: [number, number][] = [];
+      for (let i = 0; i < f.length; i += 2) {
+        const x = f[i], z = f[i + 1], dx = f[(i + 2) % f.length] - x, dz = f[(i + 3) % f.length] - z, l = len(dx, dz), k = Math.ceil(l / 0.25);
+        for (let q = 0; q < k; q++) all.push([x + (dx * (q + 0.5)) / k + (dz / l) * 0.02, z + (dz * (q + 0.5)) / k - (dx / l) * 0.02]);
       }
-      const found = at && around(rings, at, R);
-      if (found) got.push({ at: at!, room: { id: this.nextId++, ...found } });
+      for (let i = 0; i < all.length; i += Math.ceil(all.length / 60)) if (inRing(f, all[i][0], all[i][1])) spots.push(all[i]);
+      const at = spots[0];
+      const found = at && around(lines, rings, at, R);
+      if (found) got.push({ spots, room: { id: this.nextId++, ...trimmed(found) } });
     }
     return got;
   }
@@ -290,14 +352,26 @@ function chain(segs: SegLike[]): Paths {
   return out;
 }
 
-const trace = (segs: SegLike[], at: [number, number]) => around(buffer(chain(segs), SEAL, 0.02), at, SEAL);
+type Traced = { outline: number[]; floor: number[]; raw?: number[]; trim?: () => number[] };
+const trace = (segs: SegLike[], at: [number, number]) => { const lines = chain(segs); return around(lines, buffer(lines, SEAL, 0.02), at, SEAL); };
 
-/** The hole at this spot in walls of half thickness R. */
-function around(walls: Paths, at: [number, number], R: number): { outline: number[]; floor: number[] } | null {
-  const back = ringAround(walls, -1, MIN_AREA, at[0], at[1]);
+/** The hole at this spot in walls of half thickness R along these lines. */
+function around(lines: Paths, walls: Paths, at: [number, number], R: number, minArea = MIN_AREA): Traced | null {
+  const back = ringAround(walls, -1, minArea, at[0], at[1]);
   if (!back) return null;
   const hole = tidy(back.slice().reverse(), 0.003);
   // Out to the middle of the walls, corners as sharp as the walls make them; then to their far side.
   const outline = offset(offset([hole], R, jtMiter, 60), SEAL, jtMiter, 1.5).sort((a, b) => area(b) - area(a))[0];
-  return outline ? { outline: fromPath(outline), floor: fromPath(hole) } : null;
+  if (!outline) return null;
+  // Where walls meet at a shallow angle, that corner can lie far beyond the end of the walls. Keep to the walls then.
+  const far = (SEAL * 1.5 + 0.2) * SCALE, near = (p: Path[number]) => lines.some((l) => l.some((b, i) => i > 0 && distSeg2(p.X, p.Y, l[i - 1].X, l[i - 1].Y, b.X, b.Y) < far * far));
+  if (outline.every(near)) return { outline: fromPath(outline), floor: fromPath(hole) };
+  const raw = fromPath(outline), out: Traced = { outline: raw, floor: fromPath(hole), raw };
+  out.trim = () => {
+    const parts = boolean(ctIntersection, [outline], [hole, ...buffer(lines, SEAL * 1.45, 0.02)]).filter((p) => area(p) > 0).sort((a, b) => area(b) - area(a));
+    return fromPath(parts.find((p) => inPath(p, at[0], at[1])) ?? outline);
+  };
+  return out;
 }
+/** Cut a room's roof back to the walls, once all of those are known. */
+function trimmed<T extends Traced>(r: T): T { if (r.trim) { r.outline = r.trim(); r.trim = undefined; } return r; }
