@@ -216,7 +216,7 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
   return { key, outline: base, surface: { v: new Float32Array(v), i: new Uint32Array(idx) }, tiles: new Float32Array(tiles) };
 }
 
-interface Rim { p: Path; out: Path; eave: number; x0: number; x1: number; z0: number; z1: number }
+interface Rim { p: Path; snug?: () => number[]; out: Path; eave: number; x0: number; x1: number; z0: number; z1: number }
 /** Buildings of up to this many rooms get one roof. In bigger ones every room has its own part, so that a change stays local. */
 const WHOLE = 6;
 
@@ -260,8 +260,11 @@ function opened(rims: readonly Rim[], full: Paths): Paths {
   if (!yards(out).length) return outer(out);
   let a = 0, b = 1;
   for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (yards(eaves(rims, m)).length) b = m; else a = m; }
-  // No way in at all: the walls themselves close it.
-  if (!a) return outer(out);
+  if (!a) {
+    // Sharp corners reach a little past the walls, and may be all that closes it.
+    const close = rims.map((e) => ({ ...e, p: e.snug ? toPath(e.snug()) : e.p, snug: undefined }));
+    return rims.some((e) => e.snug) ? opened(close, full) : outer(out);
+  }
   const small = eaves(rims, a * 0.75);
   for (let far = 0.3; far < 12 && yards(out).length; far += 0.3) {
     const hole = yards(out).map((q) => q.slice().reverse());
@@ -285,7 +288,7 @@ export class Roofs {
     for (const r of rooms) {
       let e = this.rims.get(r);
       if (!e) {
-        e = { p: toPath(r.outline), out: [], eave: 0, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+        e = { p: toPath(r.outline), snug: r.snug, out: [], eave: 0, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
         for (const q of e.p) { e.x0 = Math.min(e.x0, q.X); e.x1 = Math.max(e.x1, q.X); e.z0 = Math.min(e.z0, q.Y); e.z1 = Math.max(e.z1, q.Y); }
       }
       rims.set(r, e);

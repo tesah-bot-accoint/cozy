@@ -7,7 +7,7 @@ import { distSeg2, inRing, len } from './geom.ts';
 
 export interface SegLike { uid: number; /** Which wall, and which piece of it. */ w: number; i: number; ax: number; az: number; bx: number; bz: number }
 export interface Loop { readonly pts: readonly (readonly [number, number])[]; readonly closed: boolean }
-export interface Room { id: number; /** Inside plus the walls around it, flat ring. */ outline: number[]; /** Just the floor. */ floor: number[]; /** The outline before it was cut back to the walls, if it was. */ raw?: number[]; trim?: () => number[]; /** Other tiles whose walls it depends on. */ needs?: Set<number> }
+export interface Room { id: number; /** Inside plus the walls around it, flat ring. */ outline: number[]; /** Just the floor. */ floor: number[]; /** The outline before it was cut back to the walls, if it was. */ raw?: number[]; ready?: () => void; trim?: () => number[]; /** The outline without corners that reach past the walls. */ snug?: () => number[]; /** Other tiles whose walls it depends on. */ needs?: Set<number> }
 
 const N = 50, CELL = TILE / N;
 /** Walls as thick as they really are, give or take a hair. */
@@ -24,7 +24,26 @@ const POCKET = 20;
 
 /** A room the grid itself cannot see, and some spots all over it. */
 interface Nook { spots: [number, number][]; room: Room }
-interface Look { floor: number[]; room: Room | null; done: boolean }
+/** What was seen around a spot. */
+interface Scan {
+  /** The free ground there and the holes in it. */ rings: number[][]; box: Box;
+  /** The walls in view, and whether they close that ground in. */ segs: SegLike[]; shut: boolean; /** Just the walls around that ground. */ walls: SegLike[];
+  /** The tiles in view, the rooms, and a spot in the open that can be reached. While these stay, so does the rest. */ tiles: number[]; by: string; out: [number, number] | null;
+  room?: Room | null;
+}
+/** The least distance from a ring to a segment, 0 if they cross. */
+function apart(f: number[], s: SegLike): number {
+  let d = Infinity;
+  const side = (ax: number, az: number, bx: number, bz: number, x: number, z: number) => (bx - ax) * (z - az) - (bz - az) * (x - ax);
+  for (let i = 0; i < f.length; i += 2) {
+    const x = f[i], z = f[i + 1], j = (i + 2) % f.length, u = f[j], v = f[j + 1];
+    if (side(x, z, u, v, s.ax, s.az) * side(x, z, u, v, s.bx, s.bz) < 0 && side(s.ax, s.az, s.bx, s.bz, x, z) * side(s.ax, s.az, s.bx, s.bz, u, v) < 0) return 0;
+    d = Math.min(d, distSeg2(x, z, s.ax, s.az, s.bx, s.bz), distSeg2(s.ax, s.az, x, z, u, v), distSeg2(s.bx, s.bz, x, z, u, v));
+  }
+  return Math.sqrt(d);
+}
+const inBox = (b: Box, x: number, z: number) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1;
+const inScan = ({ rings, box }: Scan, x: number, z: number) => rings.length > 0 && inBox(box, x, z) && inRing(rings[0], x, z) && !rings.some((h, i) => i > 0 && inRing(h, x, z));
 interface Raster { /** Spots between walls too close together for the grid, x and z by turns. */ tight?: number[]; label: Uint16Array; n: number; /** Cells per label. */ size: number[]; /** Per label, how deep its deepest cell lies and which one that is. */ deep?: [number, number][] }
 /** Per label a cell well inside it: halfway along both its row and its column, where the shorter of the two is longest. */
 function deepest({ label, n }: Raster): [number, number][] {
@@ -53,8 +72,6 @@ export class Rooms {
   /** Room number per label, 0 = outdoors. */
   private roomOf: Int32Array = new Int32Array(NT * NT + 1);
   private byMembers = new Map<string, Room | null>();
-  /** Areas that look closed in but have no outline, even with all walls around in view. */
-  private failed = new Set<string>();
   private byWalls = new Map<string, Room[]>();
   /** Per segment, the grid areas beside it. Only good during one update. */
   private beside = new Map<number, number[]>();
@@ -204,47 +221,25 @@ export class Rooms {
       for (const [t, l] of m) roomOf[this.base[t] + l] = room.id;
     }
     // The grid can see two rooms where walls almost touch but the exact outline is one, so that
-    // neither half knows enough walls. Look again at all lost ones close to each other together,
-    // then also at the walls further around them.
-    const failed = new Set<string>(), ring = (tiles: Iterable<number>, by: number) => {
-      const out = new Set<number>();
-      for (const t of tiles) for (let i = -by; i <= by; i++) for (let j = -by; j <= by; j++) { const a = Math.floor(t / NT) + i, b = (t % NT) + j; if (a >= 0 && b >= 0 && a < NT && b < NT) out.add(a * NT + b); }
-      return out;
-    };
-    const groups: { members: [number, number][][]; tiles: Set<number>; around: Set<number> }[] = [];
+    // neither half knows enough walls. Look around those again, as far as it takes.
+    const scans = new Map<string, Scan>();
     for (const m of lost) {
-      const g = { members: [m], tiles: new Set(m.map((q) => q[0])), around: ring(m.map((q) => q[0]), 1) };
-      for (let i = 0; i < groups.length; i++) if ([...groups[i].tiles].some((t) => g.around.has(t))) {
-        const [o] = groups.splice(i--, 1);
-        g.members = [...o.members, ...g.members]; for (const t of o.tiles) g.tiles.add(t); for (const t of o.around) g.around.add(t);
+      const at = this.spot(m);
+      let room = list.find((r) => inRing(r.floor, at[0], at[1])) ?? null;
+      if (!room) {
+        const { walls, shut } = yield* this.scan(at, SEAL, [], [], near, dirty, roomOf, scans);
+        if (shut) room = this.look(walls, at, seenWalls);
+        if (room) trimmed(room);
       }
-      groups.push(g);
+      if (!room) continue;
+      if (!list.includes(room)) list.push(room);
+      for (const [t, l] of m) roomOf[this.base[t] + l] = room.id;
     }
-    for (const { members, tiles } of groups) {
-      const wider = ring(tiles, 2), id = members.map((m) => m.map((q) => q.join('.')).join()).join('/');
-      const clean = ![...wider].some((t) => dirty.has(t));
-      for (const m of members) {
-        const at = this.spot(m), key = `${id}@${at}`;
-        let room = list.find((r) => inRing(r.floor, at[0], at[1])) ?? null;
-        for (const view of [tiles, wider]) {
-          if (room || clean && this.failed.has(key)) break;
-          const all = new Map<number, SegLike>();
-          for (const t of view) for (const s of near(t)) all.set(s.uid, s);
-          room = this.look([...all.values()].sort(order), at, seenWalls);
-          if (room) trimmed(room);
-          yield;
-        }
-        if (!room) { failed.add(key); continue; }
-        if (!list.includes(room)) list.push(room);
-        for (const [t, l] of m) roomOf[this.base[t] + l] = room.id;
-      }
-    }
-    // Remembered only now: an update can be dropped half way.
-    this.failed = failed;
     // Loops too small or narrow for the grid, unless other rooms cover them completely.
-    const add = (n: Nook) => { if (!list.includes(n.room) && n.spots.some(([x, z]) => !list.some((r) => inRing(r.outline, x, z)))) list.push(n.room); };
+    const boxes = list.map((r) => boxOf(r.outline));
+    const add = (n: Nook) => { if (!list.includes(n.room) && n.spots.some(([x, z]) => !list.some((r, k) => inBox(boxes[k], x, z) && inRing(r.outline, x, z)))) { list.push(n.room); boxes.push(boxOf(n.room.outline)); } };
     for (const w of walls) for (const n of this.nooks(w)) add(n);
-    list.push(...(yield* this.gaps(near, list, roomOf)));
+    list.push(...(yield* this.gaps(near, list, roomOf, dirty, scans)));
     this.roomOf = roomOf;
     for (let t = 0; t < NT * NT; t++) {
       let now = '';
@@ -303,61 +298,93 @@ export class Rooms {
     const full = more.length ? this.look([...around, ...more].sort(order), at, seenWalls) : room;
     if (full && full !== room) full.needs = room.needs;
     yield;
+    (full ?? room).ready?.();
+    yield;
     return trimmed(full ?? room);
   }
 
-  /** What was seen around a spot: a gap, ground that needs no roof, or not enough yet. */
-  private byGap = new Map<string, Look>();
+  private scans = new Map<string, Scan>();
+  /** Look at the free ground around a spot between walls of this half thickness, further and further out until it is closed in or leads out into the open. */
+  private *scan([x, z]: [number, number], thick: number, rooms: Room[], boxes: Box[], near: (t: number) => SegLike[], dirty: Set<number>, roofOf: Int32Array, seen: Map<string, Scan>): Generator<void, Scan> {
+    const id = `${thick},${x},${z}`, old = this.scans.get(id), at = (v: number) => Math.max(0, Math.min(NT - 1, Math.floor((v + GRID_HALF) / TILE)));
+    const outside = (u: number, v: number) => { const n = this.node(u, v); return n >= 0 && roofOf[n] === 0; };
+    const beside = (R: number) => rooms.filter((_, k) => boxes[k].x1 > x - R && boxes[k].x0 < x + R && boxes[k].z1 > z - R && boxes[k].z0 < z + R);
+    const view = (R: number) => {
+      const all = new Map<number, SegLike>(), tiles: number[] = [];
+      for (let i = at(x - R); i <= at(x + R); i++) for (let j = at(z - R); j <= at(z + R); j++) { tiles.push(i * NT + j); for (const s of near(i * NT + j)) if (distSeg2(x, z, s.ax, s.az, s.bx, s.bz) < 2 * (R + thick) ** 2) all.set(s.uid, s); }
+      return { tiles, segs: [...all.values()].sort(order) };
+    };
+    /** Is what was seen still true with these walls? */
+    const same = (old: Scan, segs: SegLike[]) => {
+      const had = new Set(old.segs), has = new Set(segs), changed = [...segs.filter((s) => !had.has(s)), ...old.segs.filter((s) => !has.has(s))];
+      if (!changed.length) return true;
+      // Walls that do not touch open ground change nothing there.
+      if (!old.rings.length || !old.out && !old.shut || !changed.every((s) => !inScan(old, s.ax, s.az) && old.rings.every((f) => apart(f, s) > thick + 0.05))) return false;
+      old.segs = segs;
+      return true;
+    };
+    if (old && (!old.out || outside(...old.out))) {
+      const R = Number(old.by.slice(0, old.by.indexOf('|')));
+      if ((!old.tiles.some((t) => dirty.has(t)) || same(old, view(R).segs)) && old.by === `${R}|${beside(R).map((r) => r.id).join()}`) { seen.set(id, old); return old; }
+    }
+    for (let R = 0.9; ; R *= 2.2) {
+      const x0 = x - R, x1 = x + R, z0 = z - R, z1 = z + R, { tiles, segs } = view(R), by = beside(R);
+      const now: Scan = { rings: [], box: boxOf([]), segs, shut: false, walls: [], tiles, by: `${R}|${by.map((r) => r.id).join()}`, out: null };
+      // What is left of the square around the spot.
+      const look = (walls: SegLike[]) => {
+        const solid = boolean(ctUnion, buffer(chain(walls), thick, 0.02), by.map((r) => toPath(r.outline)));
+        const free = boolean(ctDifference, [toPath([x0, z0, x1, z0, x1, z1, x0, z1])], solid), p = ringAround(free, 1, 0, x, z);
+        return p ? [fromPath(p), ...free.filter((q) => area(q) < 0 && inPath(p, q[0].X / SCALE, q[0].Y / SCALE)).map(fromPath)] : [];
+      };
+      now.rings = look(segs);
+      yield;
+      let done = true;
+      if (now.rings.length) {
+        const b = (now.box = boxOf(now.rings[0]));
+        if (Math.min(b.x0 - x0, x1 - b.x1, b.z0 - z0, z1 - b.z1) < 0.001) {
+          // It goes on beyond the square. Out into the open, or do we need to see more?
+          for (let u = b.x0 + CELL / 2; !now.out && u < b.x1; u += CELL) for (let v = b.z0 + CELL / 2; v < b.z1; v += CELL) if (outside(u, v) && inScan(now, u, v)) { now.out = [u, v]; break; }
+          done = !!now.out || R > 30;
+        } else {
+          // Work it out again from only the walls that touch it, so that others make no difference at all.
+          now.shut = true;
+          now.walls = segs.filter((s) => now.rings.some((f) => apart(f, s) <= thick + 0.05));
+          now.rings = look(now.walls); now.box = boxOf(now.rings[0] ?? []);
+        }
+      }
+      if (done) { seen.set(id, now); return now; }
+    }
+  }
+
   /** Ground that walls and the rooms found so far close in between them, too narrow for the grid: the arm of a house, a slot between two walls. */
-  private *gaps(near: (t: number) => SegLike[], rooms: Room[], roomOf: Int32Array): Generator<void, Room[]> {
-    const at = (v: number) => Math.max(0, Math.min(NT - 1, Math.floor((v + GRID_HALF) / TILE))), out: Room[] = [], seen = new Map<string, Look>(), done: number[][] = [];
-    const boxes = rooms.map((r) => boxOf(r.outline)), covers = (r: Room, b: Box, x: number, z: number) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && inRing(r.outline, x, z);
+  private *gaps(near: (t: number) => SegLike[], rooms: Room[], roofOf: Int32Array, dirty: Set<number>, scans: Map<string, Scan>): Generator<void, Room[]> {
+    const out: Room[] = [], done: Scan[] = [], open = [...scans.values()].filter((s) => s.out);
+    const boxes = rooms.map((r) => boxOf(r.outline)), covers = (r: Room, b: Box, x: number, z: number) => inBox(b, x, z) && inRing(r.outline, x, z);
     // Beside a grid area after all, across the border of the tile?
     const beside = (x: number, z: number) => { for (let i = -2; i < 3; i++) for (let j = -2; j < 3; j++) if (this.sizeAt(x + i * CELL, z + j * CELL) >= MIN_CELLS) return true; return false; };
     for (let t = 0; t < NT * NT; t++) {
-      const r = this.raster[t];
-      const spots = r.tight?.slice() ?? [];
+      const r = this.raster[t], spots = r.tight?.slice() ?? [];
       // Areas that look closed in but whose room was not found.
-      if (r !== EMPTY) for (let l = 0; l < r.n; l++) if (roomOf[this.base[t] + l] < 0) spots.push(...this.spot([[t, l]]));
+      if (r !== EMPTY) for (let l = 0; l < r.n; l++) if (roofOf[this.base[t] + l] < 0) {
+        // If even the thicker walls of the grid leave a way out, there is nothing to find.
+        const at = this.spot([[t, l]]);
+        if (!open.some((s) => inScan(s, at[0], at[1]))) spots.push(...at);
+      }
       for (let i = 0; i < spots.length; i += 2) {
         const x = spots[i], z = spots[i + 1];
-        if (rooms.some((r, k) => covers(r, boxes[k], x, z)) || done.some((f) => inRing(f, x, z))) continue;
+        if (rooms.some((r, k) => covers(r, boxes[k], x, z)) || done.some((s) => inScan(s, x, z))) continue;
         if (i < (r.tight?.length ?? 0) && beside(x, z)) continue;
-        // Look at the walls close by, then further and further out, until the whole gap is in view.
-        for (let R = 0.9; R < 30; R *= 2.2) {
-          const all = new Map<number, SegLike>(), x0 = x - R, x1 = x + R, z0 = z - R, z1 = z + R;
-          for (let i = at(x0); i <= at(x1); i++) for (let j = at(z0); j <= at(z1); j++) for (const s of near(i * NT + j)) if (distSeg2(x, z, s.ax, s.az, s.bx, s.bz) < 2 * R * R) all.set(s.uid, s);
-          const segs = [...all.values()].sort(order), by = rooms.filter((_, k) => boxes[k].x1 > x0 && boxes[k].x0 < x1 && boxes[k].z1 > z0 && boxes[k].z0 < z1);
-          const key = `${x},${z},${R}|${segs.map((s) => s.uid).join()}|${by.map((r) => r.id).join()}`;
-          let look = seen.get(key) ?? this.byGap.get(key);
-          if (!look) {
-            const lines = chain(segs), solid = boolean(ctUnion, buffer(lines, THIN, 0.02), by.map((r) => toPath(r.outline)));
-            // What is left of the square around the spot.
-            const p = ringAround(boolean(ctDifference, [toPath([x0, z0, x1, z0, x1, z1, x0, z1])], solid), 1, 0, x, z);
-            const f = p ? fromPath(p) : [], b = boxOf(f);
-            look = { floor: f, room: null, done: true };
-            if (p && Math.min(b.x0 - x0, x1 - b.x1, b.z0 - z0, z1 - b.z1) < 0.001) {
-              // It goes on beyond the square. Out into the open, or do we need to see more?
-              look.done = false;
-              for (let u = b.x0 + CELL / 2; !look.done && u < b.x1; u += CELL) for (let v = b.z0 + CELL / 2; v < b.z1; v += CELL) {
-                const n = this.node(u, v);
-                if (n >= 0 && roomOf[n] === 0 && inRing(f, u, v)) { look.done = true; break; }
-              }
-            } else if (p && area(p) > MIN_GAP) {
-              const back = p.slice().reverse(), got = around(lines, [back], [x, z], THIN, MIN_GAP);
-              if (got) look.room = { id: this.nextId++, ...trimmed(got) };
-            }
-          }
-          if (!seen.has(key) && !this.byGap.has(key)) yield;
-          seen.set(key, look);
-          if (!look.done) continue;
-          done.push(look.floor);
-          if (look.room) out.push(look.room);
-          break;
+        const s = yield* this.scan([x, z], THIN, rooms, boxes, near, dirty, roofOf, scans);
+        done.push(s);
+        if (s.room === undefined) {
+          const back = s.shut && toPath(s.rings[0]).reverse(), got = back && -area(back) > MIN_GAP && around(chain(s.walls), [back], [x, z], THIN, MIN_GAP);
+          s.room = got ? { id: this.nextId++, ...trimmed(got) } : null;
         }
+        if (s.room) out.push(s.room);
       }
     }
-    this.byGap = seen;
+    // Remembered only now: an update can be dropped half way.
+    this.scans = scans;
     return out;
   }
 
@@ -440,7 +467,7 @@ function chain(segs: SegLike[]): Paths {
   return out;
 }
 
-type Traced = { outline: number[]; floor: number[]; raw?: number[]; trim?: () => number[] };
+type Traced = { outline: number[]; floor: number[]; raw?: number[]; ready?: () => void; trim?: () => number[]; snug?: () => number[] };
 const trace = (segs: SegLike[], at: [number, number]) => { const lines = chain(segs); return around(lines, buffer(lines, SEAL, 0.02), at, SEAL); };
 
 /** The hole at this spot in walls of half thickness R along these lines. */
@@ -449,7 +476,7 @@ function around(lines: Paths, walls: Paths, at: [number, number], R: number, min
   if (!back) return null;
   const hole = tidy(back.slice().reverse(), 0.003);
   // Out to the middle of the walls, corners as sharp as the walls make them; then to their far side.
-  const outline = offset(offset([hole], R, jtMiter, 60), SEAL, jtMiter, 1.5).sort((a, b) => area(b) - area(a))[0];
+  const rings = offset(offset([hole], R, jtMiter, 60), SEAL, jtMiter, 1.5).sort((a, b) => area(b) - area(a)), outline = rings[0];
   if (!outline) return null;
   // Where walls meet at a shallow angle, that corner can lie far beyond the end of the walls. Keep to the walls then.
   const far = (SEAL * 1.5 + 0.2) * SCALE, near = (p: Path[number]) => lines.some((l) => l.some((b, i) => i > 0 && distSeg2(p.X, p.Y, l[i - 1].X, l[i - 1].Y, b.X, b.Y) < far * far));
@@ -459,12 +486,18 @@ function around(lines: Paths, walls: Paths, at: [number, number], R: number, min
     for (let k = 0; k < n; k++) if (!near({ X: p.X + ((q.X - p.X) * k) / n, Y: p.Y + ((q.Y - p.Y) * k) / n })) return false;
     return true;
   };
-  if (outline.every(along)) return { outline: fromPath(outline), floor: fromPath(hole) };
-  const raw = fromPath(outline), out: Traced = { outline: raw, floor: fromPath(hole), raw };
-  out.trim = () => {
-    const parts = boolean(ctIntersection, [outline], [hole, ...buffer(lines, SEAL * 1.45, 0.02)]).filter((p) => area(p) > 0).sort((a, b) => area(b) - area(a));
-    return fromPath(parts.find((p) => inPath(p, at[0], at[1])) ?? outline);
+  const strips = new Map<number, Paths>(), strip = (wide: number) => { let q = strips.get(wide); if (!q) strips.set(wide, (q = buffer(lines, SEAL * wide, 0.01))); return q; };
+  const cut = (wide: number): [number[] | null, boolean] => {
+    const parts = boolean(ctIntersection, rings, [hole, ...strip(wide)]).sort((a, b) => area(b) - area(a)), mine = parts.find((p) => area(p) > 0 && inPath(p, at[0], at[1]));
+    return [mine ? fromPath(mine) : null, parts.some((p) => area(p) < -0.02)];
   };
+  const snug = () => cut(1.02)[0] ?? fromPath(outline);
+  // Such a corner can also reach across a gateway and close it.
+  if (!rings.some((q) => area(q) < 0) && outline.every(along)) return { outline: fromPath(outline), floor: fromPath(hole), snug };
+  const raw = fromPath(outline), out: Traced = { outline: raw, floor: fromPath(hole), raw, snug };
+  // The first half of the work of trim, which takes a while in a big room.
+  out.ready = () => { strip(1.45); };
+  out.trim = () => { const [f, holes] = cut(1.45); return f && !holes ? f : snug(); };
   return out;
 }
 /** Cut a room's roof back to the walls, once all of those are known. */

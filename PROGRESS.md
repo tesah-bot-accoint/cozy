@@ -83,11 +83,17 @@ Windows and doors, touch, saving and undo survived. Now in `app7.breaker.test.ts
 - A rare tongue of roof over open ground (the seventh round's cut-back only looked at corners, not along the sides).
 - Bare strips and a bare spot beside the valley on some L- and T-roofs: tiles took the slope round an inner corner for an obstacle, and one estimate of the ridge height was too low. Random roofs with a bare patch over 0.25 m2: 41 of 900 before, 0 after.
 
+### Whole-app review (tenth review)
+Windows and doors, saving, undo and moving survived. Now in `app8.breaker.test.ts`:
+- The ninth round's memory for places that look closed worked in groups that chained across the board: up to 1 s for a small edit between 50 little yards. New approach: every such place is looked at by itself, in a window that grows until the ground is closed in or leads outside, and again only when a wall touches that ground. Worst board now about 9 ms.
+- A narrow arm lost its roof near a yard with a slit (the search remembered its whole window as open, holes included).
+- A yard was roofed over when a second house overlapped beside its gateway: sharp roof corners reached across. Roofs are cut back to the walls there.
+
 ## Next
 Whole-app review again until it finds nothing, then the fresh-copy check twice in a row.
 
 ## Open issue
-With 200 sections, ordinary edits take up to 11-14 ms in total. Very large single edits go over 16 ms in total: from roughly 20 m of round wall or 30 m of straight wall drawn in one go. Measured right across the village: a 60 m straight wall 27 ms, a 20 m wide circle 32 ms, a 28 m wide circle 66 ms, a very long scribble 47 ms. The app spreads this over frames in slices of about 5 ms; the longest single step is 5 ms, so nothing blocks, but the total is over the limit. Timings on the test machine vary by up to 2x from moment to moment, so a speed test can fail there now and then (seen in about 1 of 6 full runs, on a different test each time) and pass when run again.
+With 200 sections, ordinary edits take up to 11-14 ms in total. Very large single edits go over 16 ms in total: from roughly 20 m of round wall or 30 m of straight wall drawn in one go. Measured right across the village: a 60 m straight wall 26 ms, a 20 m wide circle 39 ms, a 28 m wide circle 74 ms, a very long scribble 56 ms. The app spreads this over frames in slices of about 5 ms; the longest single step is 6 ms, so nothing blocks, but the total is over the limit. Timings on the test machine vary by up to 2x from moment to moment, so a speed test can fail there now and then (seen in about 1 of 6 full runs, on a different test each time) and pass when run again.
 
 ## Choices made
 - Name: Hearthdoodle. Look: a toy on a round felt board, rosy stone, plum and teal accents.
