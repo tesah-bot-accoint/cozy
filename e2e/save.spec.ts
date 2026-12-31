@@ -68,3 +68,77 @@ test('two tabs with the same scene keep each other up to date and lose nothing',
   await again.keyboard.press('Control+z'); expect(await walls(again)).toBe(2);
   expect([...errors, ...more]).toEqual([]);
 });
+test('opening a file asks first, also when the walls were just cleared or undone', async ({ page }) => {
+  await open(page);
+  await draw(page, [[-5, -3], [1, -3]]);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click('#save')]), path = await file.path();
+  let asked = 0;
+  page.on('dialog', (d) => { asked++; void d.dismiss(); });
+  await draw(page, [[-5, 3], [1, 3]]);
+  await page.click('#clear');
+  await page.setInputFiles('#file', path); await expect.poll(() => asked).toBe(1);
+  await page.keyboard.press('Control+z'); expect(await walls(page)).toBe(2);
+  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); expect(await walls(page)).toBe(0);
+  await page.setInputFiles('#file', path); await expect.poll(() => asked).toBe(2);
+  await page.keyboard.press('Control+Shift+z'); await page.keyboard.press('Control+Shift+z'); expect(await walls(page)).toBe(2);
+});
+test('a wall being drawn in one window survives an edit that arrives from another', async ({ page, context }) => {
+  const errors = await open(page), other = await context.newPage(), more = await open(other);
+  for (let i = 0; i < 4; i++) {
+    const x = -6 + 3 * i, [a, b] = await toScreen(other, [[x, 0], [x, 4]]);
+    await other.mouse.move(...a);
+    await draw(page, [[x, -6], [x, -3]]);
+    await other.mouse.down(); await other.mouse.move(...b, { steps: 4 });
+    // Hold still until the other window's wall is here too.
+    await expect.poll(() => walls(other)).toBe(2 * i + 2);
+    await other.mouse.up();
+    await expect.poll(() => walls(page)).toBe(2 * i + 2);
+    expect(await walls(other)).toBe(2 * i + 2);
+  }
+  expect([...errors, ...more]).toEqual([]);
+});
+test('walls drawn in two windows at the same moment are both kept', async ({ page, context }) => {
+  const errors = await open(page), other = await context.newPage(), more = await open(other);
+  for (let i = 0; i < 4; i++) {
+    const x = -6 + 3 * i;
+    await Promise.all([draw(page, [[x, -6], [x, -3]]), draw(other, [[x, 0], [x, 4]])]);
+    await expect.poll(() => walls(page)).toBe(2 * i + 2); await expect.poll(() => walls(other)).toBe(2 * i + 2);
+  }
+  await page.reload(); await loaded(page); expect(await walls(page)).toBe(8);
+  expect([...errors, ...more]).toEqual([]);
+});
+test('a history too long for the browser loses its oldest steps, not the scene', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const e = window.cozy.editor, h = e.history;
+    let d = h.doc;
+    for (let i = 0; i < 6000; i++) {
+      const pts = Array.from({ length: 60 }, (_, k): [number, number] => [Math.round((i % 100) * 10 + 4000 * Math.cos((k / 60) * 6.2832)) / 1000, Math.round(4000 * Math.sin((k / 60) * 6.2832)) / 1000]);
+      d = { ...d, nextId: 2, walls: [{ id: 1, closed: true, pts }] }; h.push(d);
+    }
+    e.load(h);
+  });
+  await draw(page, [[-9, 6], [-6, 6]]);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('hearthdoodle')?.length ?? 0), { timeout: 20_000 }).toBeGreaterThan(1e6);
+  const before = await scene(page);
+  await page.reload(); await loaded(page);
+  expect(await walls(page)).toBe(2); expect(await scene(page) === before).toBe(true);
+  // Undoing all that is left still ends with an empty board.
+  expect(await page.evaluate(() => { const e = window.cozy.editor; while (e.history.canUndo) e.history.undo(); return [e.history.doc.walls.length, e.history.steps.length > 1000]; })).toEqual([0, true]);
+});
+// As "survives an edit that arrives from another" above, but counting only finished walls while the mouse is down (see PROGRESS.md).
+test('a drag under way goes on when an edit arrives from another window', async ({ page, context }) => {
+  const errors = await open(page), other = await context.newPage(), more = await open(other);
+  for (let i = 0; i < 4; i++) {
+    const x = -6 + 3 * i, [a, b, c] = await toScreen(other, [[x, 0], [x, 2], [x, 4]]);
+    await other.mouse.move(...a);
+    await other.mouse.down(); await other.mouse.move(...b, { steps: 4 });
+    await draw(page, [[x, -6], [x, -3]]);
+    await expect.poll(() => walls(other)).toBe(2 * i + 1);
+    await other.mouse.move(...c, { steps: 4 }); await other.mouse.up();
+    expect(await walls(other)).toBe(2 * i + 2);
+    expect(await other.evaluate(() => { const w = window.cozy.editor.doc.walls.at(-1)!.pts; return Math.hypot(w[0][0] - w.at(-1)![0], w[0][1] - w.at(-1)![1]); })).toBeGreaterThan(3.5);
+    await expect.poll(() => walls(page)).toBe(2 * i + 2);
+  }
+  expect([...errors, ...more]).toEqual([]);
+});

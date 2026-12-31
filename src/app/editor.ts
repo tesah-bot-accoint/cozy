@@ -79,6 +79,14 @@ export class Editor {
   commit(doc: Doc, since?: number) { this.history.push(doc); this.show(this.doc, since); this.onChange(); }
   /** Take over a whole history, such as one from a save. */
   load(h: History) { this.cancel(); this.history = h; this.show(this.doc); this.onChange(); }
+  /** Take over a newer history from another tab. A drag that is under way goes on, on the newer scene. */
+  follow(h: History) {
+    const g = this.g, same = (d: Doc) => JSON.stringify(d.walls.find((w) => w.id === g!.hit?.wall));
+    if (g && g.hit && same(g.base) !== same(h.doc)) this.cancel();
+    this.history = h;
+    if (this.g) this.g.base = this.doc;
+    this.show(this.g?.moved ? this.result(this.g) : this.doc); this.onChange();
+  }
   /** Start over with an empty board. */
   reset() { this.pool = new WorldPool(); this.load(new History(emptyDoc(this.history.steps[0].seed))); }
   /** While dragging, undo and redo only let go. */

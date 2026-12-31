@@ -1,4 +1,5 @@
 // Keeps the scene in the browser, and in files when asked.
+import { addWall, type Doc } from '../core/doc.ts';
 import type { Editor } from './editor.ts';
 import { pack, unpack } from './save.ts';
 
@@ -6,11 +7,15 @@ import { pack, unpack } from './save.ts';
 export class Storage {
   private timer = 0;
   private kept = '';
+  /** The scene as it was when this tab and the kept one last agreed. */
+  private synced: Doc;
+  private slow = false;
   private readonly editor: Editor;
   private readonly key: string;
   constructor(editor: Editor, key: string) {
-    this.editor = editor; this.key = key;
+    this.editor = editor; this.key = key; this.synced = editor.doc;
     addEventListener('pagehide', () => this.flush());
+    addEventListener('blur', () => this.flush());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.flush(); });
     // Another tab kept a newer scene: show that one here too, or the next edit here would wipe it out.
     addEventListener('storage', (e) => { if (e.key === this.key && e.newValue) this.follow(e.newValue); });
@@ -18,30 +23,48 @@ export class Storage {
 
   /** Bring back what was here last time. */
   restore() {
-    let text: string | null = null;
-    try { text = localStorage.getItem(this.key); } catch { /* Storage is switched off: play on without. */ }
+    const text = this.read(); // Nothing if storage is switched off: play on without.
     if (!text) return;
     const h = unpack(text);
-    if (h) try { this.editor.load(h); this.kept = text; return; } catch (e) { console.error(e); this.editor.reset(); }
+    if (h) try { this.editor.load(h); this.kept = text; this.synced = h.doc; return; } catch (e) { console.error(e); this.editor.reset(); }
     // Never throw away something that cannot be read: put it aside.
     try { localStorage.setItem(this.key + ':unreadable', text); } catch { /* No room. */ }
     this.editor.onNote('The scene from last time could not be read.');
   }
 
+  private read() { try { return localStorage.getItem(this.key); } catch { return null; } }
+
+  /** Take over what another tab kept. Walls drawn here that it does not know yet are drawn again on top. */
   private follow(text: string) {
     const h = unpack(text);
     if (!h) return;
-    this.editor.load(h);
-    this.kept = pack(h);
+    const known = new Set(this.synced.walls.map((w) => w.id));
+    let doc = h.doc;
+    this.kept = text; this.synced = doc;
+    for (const w of this.editor.doc.walls) if (!known.has(w.id)) doc = addWall(doc, [...w.pts], w.closed);
+    h.push(doc);
+    this.editor.follow(h);
   }
 
-  /** Save soon, but not in the middle of the edit. */
-  touch() { clearTimeout(this.timer); this.timer = window.setTimeout(() => this.flush(), 300); }
+  /** Save as soon as the edit is over, but not after every single one if that takes long. */
+  touch() { clearTimeout(this.timer); this.timer = window.setTimeout(() => this.flush(), this.slow ? 300 : 20); }
   flush() {
     clearTimeout(this.timer);
-    const text = pack(this.editor.history);
+    const t = performance.now();
+    let text = pack(this.editor.history);
     if (text === this.kept || (!this.kept && this.editor.history.steps.length === 1)) return;
-    try { localStorage.setItem(this.key, text); this.kept = text; } catch { this.editor.onNote('The browser has no room to keep this scene. Use Save to put it in a file.'); }
+    const there = this.read();
+    if (there && there !== this.kept) { this.follow(there); clearTimeout(this.timer); text = pack(this.editor.history); }
+    for (;;) {
+      try { localStorage.setItem(this.key, text); break; } catch {
+        // Only a history that is itself too long is worth shortening. The scene and the way back to an empty board stay.
+        if (text.length < 1e6 || !this.editor.history.shorten()) { this.editor.onNote('The browser has no room to keep this scene. Use Save to put it in a file.'); return; }
+        this.editor.onNote('This scene has a very long history. Its oldest steps can no longer be undone.');
+        text = pack(this.editor.history);
+      }
+    }
+    this.kept = text; this.synced = this.editor.doc;
+    this.slow = performance.now() - t > 4;
   }
 
   download() {
@@ -54,7 +77,7 @@ export class Storage {
   async open(file: File) {
     const h = unpack(await file.text());
     if (!h) { this.editor.onNote(`${file.name} is not a scene that can be opened.`); return; }
-    if (this.editor.doc.walls.length && !confirm('Open this file? It takes the place of the scene on the board.')) return;
+    if (this.editor.history.steps.length > 1 && !confirm('Open this file? It takes the place of the scene on the board, and of everything you could undo or redo.')) return;
     this.editor.load(h);
   }
 }

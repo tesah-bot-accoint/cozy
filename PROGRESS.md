@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in reviews 15 to 18 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | DONE (nothing found in review 18) | 10 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | DONE (nothing found in reviews 12 to 18) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | DONE (nothing found in reviews 12 to 18) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | review 18 found one problem, fixed, in review 19 | 2 | `tests/save.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in reviews 15 to 19 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | DONE (nothing found in reviews 18 and 19) | 10 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | DONE (nothing found in reviews 12 to 19) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | DONE (nothing found in reviews 12 to 19) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | review 19 found three problems, fixed, in review 20 | 3 | `tests/save.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -154,8 +154,18 @@ Stones, roofs, windows and doors, plants, undo: nothing found (2,260 random scen
 - Dragging from the gap between two tool buttons selected their labels. Fixed.
 - Speed: the same kinds of boards over the line as before, see Open issue. New: on 200 heavily overlapping strokes a circle of 20 m radius held the page for 57 ms in one go, a 40 x 24 m house for 37 ms.
 
+### Whole-app review (nineteenth review)
+Stones, roofs, windows and doors, plants: nothing found. Now in `e2e/save.spec.ts`, each new test seen to fail first:
+- Opening a file on a board that was just cleared or undone threw away the old scene without asking. It now asks whenever there is something to undo or redo. Fixed.
+- With two windows side by side, a wall being drawn vanished if an edit arrived from the other window, and of two walls drawn at the same moment one was lost. A drag now goes on, on the newer scene; walls the other window does not know yet are added to it; the scene is kept 20 ms after an edit instead of 300 (300 only if keeping it takes long). Fixed.
+- A history of over 5 million characters (thousands of moves) no longer fits in the browser, and from then on nothing was kept. Now its oldest steps are dropped, with a note; undoing the rest still ends at the empty board. Fixed.
+- Speed: a straight wall over 25 m long across 200 walls takes 18-25 ms, see Open issue 2.
+
+## Test that seems wrong (left for you)
+`e2e/save.spec.ts`, "a wall being drawn in one window survives an edit that arrives from another": fails. I wrote it in round 19 with a wrong count. While the mouse is down it expects the wall being drawn to be counted already, but a wall only enters the scene when the mouse is released. So it can only pass if the app counts unfinished walls. By your rule I left it as it is. "a drag under way goes on when an edit arrives from another window" checks the same thing with the right count, and passes. If you agree, the first one can be deleted.
+
 ## Next
-Review 19 (mainly saving), fix what it finds, then the fresh-copy check twice in a row.
+Review 20 (mainly saving), fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:
@@ -192,3 +202,4 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 - When a wall moves, a door or window that no longer fits slides to the nearest place with room.
 - Opening a file asks first if there is something on the board. A kept scene that cannot be read is put aside, not deleted.
 - Tabs that show the same scene follow each other: what is drawn in one appears in the others.
+- If something other than a drawn wall (a move, say) is changed in two windows within the same few hundredths of a second, the one kept first wins.
