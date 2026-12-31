@@ -72,3 +72,15 @@ test('dragging from between the tool buttons selects no text', async ({ page }) 
     await page.mouse.up();
   }
 });
+test('the board comes back by itself after the graphics card was reset', async ({ page }) => {
+  await open(page); await draw(page, circle(0, 0, 3)); await settle(page);
+  // A picture of an empty screen takes far fewer bytes.
+  const drawn = () => page.locator('#view').screenshot().then((b) => b.length);
+  const before = await drawn();
+  await page.evaluate(() => new Promise<void>((done) => {
+    const v = window.cozy.view, x = v.renderer.getContext().getExtension('WEBGL_lose_context')!;
+    v.canvas.addEventListener('webglcontextrestored', () => setTimeout(done, 1500));
+    x.loseContext(); setTimeout(() => x.restoreContext(), 300);
+  }));
+  expect(await drawn()).toBeGreaterThan(before * 0.9);
+});

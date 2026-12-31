@@ -67,6 +67,8 @@ export class View {
     this.fitSun();
     addEventListener('resize', () => this.resize());
     this.resize();
+    // The graphics card can be reset, for example after sleep. Three.js sends everything again, but only when asked to draw.
+    canvas.addEventListener('webglcontextrestored', () => this.redraw());
     const tick = () => { requestAnimationFrame(tick); this.onFrame(); this.frame(); };
     requestAnimationFrame(tick);
   }

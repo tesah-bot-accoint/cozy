@@ -142,3 +142,22 @@ test('a drag under way goes on when an edit arrives from another window', async 
   }
   expect([...errors, ...more]).toEqual([]);
 });
+test('news from another tab that is already out of date changes nothing', async ({ page }) => {
+  await open(page);
+  await draw(page, [[-5, -3], [1, -3]]);
+  const kept = () => page.evaluate(() => localStorage.getItem('hearthdoodle') ?? '');
+  await expect.poll(kept).toContain('"at":1');
+  const old = await kept();
+  await draw(page, [[-5, 3], [1, 3]]);
+  await expect.poll(kept).toContain('"at":2');
+  await page.evaluate((old) => { dispatchEvent(new StorageEvent('storage', { key: 'hearthdoodle', newValue: old, storageArea: localStorage })); }, old);
+  expect(await walls(page)).toBe(2);
+});
+test('an empty scene with another seed is remembered too', async ({ page }) => {
+  await open(page);
+  await page.setInputFiles('#file', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"app":"hearthdoodle","version":1,"seed":9,"at":0,"steps":[]}') });
+  const seed = () => page.evaluate(() => window.cozy.editor.doc.seed);
+  await expect.poll(seed).toBe(9);
+  await page.reload(); await loaded(page);
+  expect(await seed()).toBe(9);
+});

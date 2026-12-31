@@ -1,6 +1,7 @@
 // Keeps the scene in the browser, and in files when asked.
-import { addWall, type Doc } from '../core/doc.ts';
+import type { Doc } from '../core/doc.ts';
 import type { Editor } from './editor.ts';
+import { merge } from './merge.ts';
 import { pack, unpack } from './save.ts';
 
 /** Scenes opened with ?seed=... are kept apart from the usual one. */
@@ -10,15 +11,17 @@ export class Storage {
   /** The scene as it was when this tab and the kept one last agreed. */
   private synced: Doc;
   private slow = false;
+  private readonly seed: number;
   private readonly editor: Editor;
   private readonly key: string;
   constructor(editor: Editor, key: string) {
-    this.editor = editor; this.key = key; this.synced = editor.doc;
+    this.editor = editor; this.key = key; this.synced = editor.doc; this.seed = editor.doc.seed;
     addEventListener('pagehide', () => this.flush());
     addEventListener('blur', () => this.flush());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.flush(); });
     // Another tab kept a newer scene: show that one here too, or the next edit here would wipe it out.
-    addEventListener('storage', (e) => { if (e.key === this.key && e.newValue) this.follow(e.newValue); });
+    // The news can be out of date by the time it gets here, so look at what is kept now.
+    addEventListener('storage', (e) => { const there = e.key === this.key && this.read(); if (there && there !== this.kept) this.follow(there); });
   }
 
   /** Bring back what was here last time. */
@@ -34,15 +37,13 @@ export class Storage {
 
   private read() { try { return localStorage.getItem(this.key); } catch { return null; } }
 
-  /** Take over what another tab kept. Walls drawn here that it does not know yet are drawn again on top. */
+  /** Take over what another tab kept. Changes made here that it does not know yet are made again on top. */
   private follow(text: string) {
     const h = unpack(text);
     if (!h) return;
-    const known = new Set(this.synced.walls.map((w) => w.id));
-    let doc = h.doc;
-    this.kept = text; this.synced = doc;
-    for (const w of this.editor.doc.walls) if (!known.has(w.id)) doc = addWall(doc, [...w.pts], w.closed);
-    h.push(doc);
+    const theirs = h.doc;
+    h.push(merge(this.synced, this.editor.doc, theirs));
+    this.kept = text; this.synced = theirs;
     this.editor.follow(h);
   }
 
@@ -52,7 +53,7 @@ export class Storage {
     clearTimeout(this.timer);
     const t = performance.now();
     let text = pack(this.editor.history);
-    if (text === this.kept || (!this.kept && this.editor.history.steps.length === 1)) return;
+    if (text === this.kept || (!this.kept && this.editor.history.steps.length === 1 && this.editor.doc.seed === this.seed)) return;
     const there = this.read();
     if (there && there !== this.kept) { this.follow(there); clearTimeout(this.timer); text = pack(this.editor.history); }
     for (;;) {
