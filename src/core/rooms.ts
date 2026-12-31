@@ -11,12 +11,12 @@ export interface Room { id: number; /** Inside plus the walls around it, flat ri
 
 const N = 50, CELL = TILE / N;
 /** Walls as thick as they really are, give or take a hair. */
-const THIN = HALF + 0.01;
+const THIN = HALF + 0.004;
 export const NT = Math.ceil((GRID_HALF * 2) / TILE);
 /** Walls count as this much thicker here, so hairline slits do not keep a room open. */
 export const SEAL = HALF + 0.07;
 /** Floors smaller than this are pockets between walls, not rooms. */
-const MIN_CELLS = 2, MIN_AREA = 0.003, MIN_GAP = 0.01;
+const MIN_CELLS = 2, MIN_AREA = 0.003, MIN_GAP = 0.0005;
 /** Loops whose area is more than this times their length are wide enough for the grid to see. */
 const BROAD = 0.4;
 /** A way that is just wide enough may pass beside the middles of its cells, by up to half their diagonal. */
@@ -26,6 +26,8 @@ const LOOSE = SEAL - 0.0708;
 const LINE = 0.03;
 /** Walls closer together than this may leave no floor between them. */
 const PAIR = 2 * SEAL + 0.02;
+/** In the corner of a small triangle, the wall across can be this far away. */
+const ACROSS = 1.2;
 
 /** A room the grid itself cannot see, and some spots all over it. */
 interface Nook { spots: [number, number][]; room: Room }
@@ -50,23 +52,29 @@ function apart(f: number[], s: SegLike): number {
   return Math.sqrt(d);
 }
 /** Spots right beside walls that have another wall close by on that side, for the tile at x0, z0. */
-function slim(segs: SegLike[], x0: number, z0: number): number[] {
+function slim(segs: SegLike[], x0: number, z0: number, shut: (k: number) => boolean): number[] {
   const out: number[] = [];
   for (const s of segs) {
-    const l = len(s.bx - s.ax, s.bz - s.az), dx = (s.bx - s.ax) / l, dz = (s.bz - s.az) / l, k = Math.max(1, Math.round(l / 0.3));
-    const x1 = Math.min(s.ax, s.bx) - PAIR, x2 = Math.max(s.ax, s.bx) + PAIR, z1 = Math.min(s.az, s.bz) - PAIR, z2 = Math.max(s.az, s.bz) + PAIR;
+    const l = len(s.bx - s.ax, s.bz - s.az), dx = (s.bx - s.ax) / l, dz = (s.bz - s.az) / l, k = Math.max(1, Math.round(l / 0.2));
+    const x1 = Math.min(s.ax, s.bx) - ACROSS, x2 = Math.max(s.ax, s.bx) + ACROSS, z1 = Math.min(s.az, s.bz) - ACROSS, z2 = Math.max(s.az, s.bz) + ACROSS;
     for (const o of segs) {
       if (o === s || o.ax < x1 && o.bx < x1 || o.ax > x2 && o.bx > x2 || o.az < z1 && o.bz < z1 || o.az > z2 && o.bz > z2) continue;
       // The other wall as seen from this one: along it, and to its side.
       const a = (o.ax - s.ax) * dx + (o.az - s.az) * dz, b = (o.bx - s.ax) * dx + (o.bz - s.az) * dz, u = (o.az - s.az) * dx - (o.ax - s.ax) * dz, v = (o.bz - s.az) * dx - (o.bx - s.ax) * dz;
-      if (Math.max(a, b) <= 0 || Math.min(a, b) >= l || Math.min(u, v) > PAIR || Math.max(u, v) < -PAIR || Math.abs(b - a) < Math.abs(v - u) * 0.5) continue;
+      if (Math.max(a, b) <= 0 || Math.min(a, b) >= l || Math.min(u, v) > ACROSS || Math.max(u, v) < -ACROSS || Math.abs(b - a) < Math.abs(v - u) * 0.5) continue;
       for (let q = 0; q < k; q++) {
         const at = ((q + 0.5) * l) / k, f = (at - a) / (b - a);
         if (f < 0 || f > 1) continue;
         const d = u + (v - u) * f, g = Math.abs(d), x = s.ax + dx * at, z = s.az + dz * at, w = Math.sign(d) * (LINE + 0.01);
         // Each pair once: in the tile that has the middle between them.
-        if (g < 2 * LINE + 0.1 || g > PAIR || Math.floor((x - (dz * d) / 2 - x0) / TILE) || Math.floor((z + (dx * d) / 2 - z0) / TILE)) continue;
-        out.push(x - dz * w, z + dx * w);
+        if (g < 2 * LINE + 0.1 || g > ACROSS || Math.floor((x - (dz * d) / 2 - x0) / TILE) || Math.floor((z + (dx * d) / 2 - z0) / TILE)) continue;
+        // With floor on the way, there is a room or open ground.
+        let free = false;
+        for (let e = 0.15; !free && e < g - 0.1; e += 0.1) {
+          const i = Math.floor((x - dz * e * Math.sign(d) - x0) / CELL), j = Math.floor((z + dx * e * Math.sign(d) - z0) / CELL);
+          free = i >= 0 && j >= 0 && i < N && j < N && !shut(i * N + j);
+        }
+        if (!free) out.push(x - dz * w, z + dx * w);
       }
     }
   }
@@ -230,7 +238,7 @@ export class Rooms {
         if (segs.every((s) => distSeg2(X, Z, s.ax, s.az, s.bx, s.bz) > (THIN + 0.002) ** 2)) { tight.push(X, Z); break; }
       }
     }
-    return { label, n, size, slim: slim(segs, x0 - CELL / 2, z0 - CELL / 2), tight, loose, edge, rims, names, spans };
+    return { label, n, size, slim: slim(segs, x0 - CELL / 2, z0 - CELL / 2, (k) => !label[k] || size[label[k] - 1] < MIN_CELLS), tight, loose, edge, rims, names, spans };
   }
 
   /** near(t) lists the segments that may touch tile t, in a stable order. Returns true if any room changed. */
@@ -442,7 +450,7 @@ export class Rooms {
       const now: Scan = { at: [x, z], rings: [], box: boxOf([]), segs, shut: false, walls: [], by: `${R}|${by.map((r) => r.id).join()}`, sides: sidesIn(by, R), out: null };
       // What is left of the square around the spot.
       const look = (walls: SegLike[]) => {
-        const solid = boolean(ctUnion, buffer(chain(walls), thick, 0.02), by.map((r) => toPath(r.outline)));
+        const solid = boolean(ctUnion, buffer(chain(walls), thick, thick === THIN ? 0.002 : 0.02), by.map((r) => toPath(r.outline)));
         const free = boolean(ctDifference, [toPath([x0, z0, x1, z0, x1, z1, x0, z1])], solid), p = ringAround(free, 1, 0, x, z);
         return p ? [first(fromPath(p)), ...free.filter((q) => area(q) < 0 && inPath(p, q[0].X / SCALE, q[0].Y / SCALE)).map(fromPath)] : [];
       };
@@ -504,16 +512,18 @@ export class Rooms {
 
   /** Ground between walls so close together that there is no floor, but which belongs to a house: its outer wall beside another one, or a very narrow arm. */
   private *strips(near: (t: number) => SegLike[], rooms: Room[], roofOf: Int32Array, changed: SegLike[], scans: Map<string, Scan>): Generator<void, Room[]> {
-    const found: Scan[] = [], boxes = rooms.map((r) => boxOf(r.outline));
+    const found: Scan[] = [], done: Scan[][] = [], boxes = rooms.map((r) => boxOf(r.outline)), at = (v: number) => Math.max(0, Math.min(NT - 1, Math.floor((v + GRID_HALF) / TILE)));
     for (let t = 0; t < NT * NT; t++) {
       const spots = this.raster[t].slim;
       if (!spots?.length) continue;
       const X = Math.floor(t / NT) * TILE - GRID_HALF, Z = (t % NT) * TILE - GRID_HALF, tile = { x0: X, x1: X + TILE, z0: Z, z1: Z + TILE }, here = rooms.map((_, k) => k).filter((k) => meets(boxes[k], tile, PAIR));
       for (let i = 0; i < spots.length; i += 2) {
         const x = spots[i], z = spots[i + 1];
-        if (here.some((k) => inBox(boxes[k], x, z) && inRing(rooms[k].outline, x, z)) || found.some((s) => inScan(s, x, z))) continue;
+        if (here.some((k) => inBox(boxes[k], x, z) && inRing(rooms[k].outline, x, z)) || done[t]?.some((s) => inScan(s, x, z))) continue;
         const s = yield* this.scan([x, z], LINE, rooms, boxes, near, changed, roofOf, scans);
-        if (s.rings.length) found.push(s);
+        if (!s.rings.length) continue;
+        found.push(s);
+        for (let i = at(s.box.x0); i <= at(s.box.x1); i++) for (let j = at(s.box.z0); j <= at(s.box.z1); j++) (done[i * NT + j] ??= []).push(s);
       }
     }
     // Those that touch a room, those that touch these, and so on.
@@ -524,7 +534,9 @@ export class Rooms {
       const now = next;
       for (const s of now) {
         if (s.room === undefined) { const got = around(chain(s.walls), [toPath(s.rings[0]).reverse()], [s.at[0], s.at[1]], LINE, 0); s.room = got ? { id: this.nextId++, ...trimmed(got) } : null; }
-        if (s.room) out.push(s.room);
+        // Two such strips can end up with the same outline. A roof needs only one of them.
+        const { room } = s;
+        if (room && ![rooms, out].some((q) => q.some((o) => o.outline.length === room.outline.length && o.outline.every((v, i) => v === room.outline[i])))) out.push(room);
       }
       left = left.filter((s) => !now.includes(s));
       next = left.filter((s) => now.some((o) => meets(o.box, s.box, 0.1) && touch(s.rings[0], o.rings[0], 0.1)));
@@ -633,7 +645,7 @@ export class Rooms {
     let round = 0;
     for (let i = 0; i < line.length; i++) { const p = line[i], q = line[(i + 1) % line.length]; round += len(q.X - p.X, q.Y - p.Y) / SCALE; }
     if (!w.closed || Math.abs(area(line)) > BROAD * round) return got;
-    const R = THIN, lines = [[...line, line[0]]], rings = buffer(lines, R, 0.02);
+    const R = THIN, lines = [[...line, line[0]]], rings = buffer(lines, R, 0.002);
     for (const p of rings) {
       if (area(p) > -MIN_AREA) continue;
       const f = fromPath(p);

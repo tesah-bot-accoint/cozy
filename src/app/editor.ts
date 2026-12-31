@@ -129,7 +129,8 @@ export class Editor {
   private down(e: PointerEvent) {
     if (this.g) { this.cancel(); return; } // a second finger means "move the camera"
     if (e.button !== 0 || (e.pointerType === 'touch' && !e.isPrimary)) return;
-    const hit = this.pick(e.clientX, e.clientY), p = this.view.onPlane(e.clientX, e.clientY);
+    // What a roof hides can be neither moved nor erased. Drawing may still start there.
+    const seen = this.pick(e.clientX, e.clientY), hit = seen && this.tool !== 'build' && this.behindRoof(e.clientX, e.clientY, seen) ? null : seen, p = this.view.onPlane(e.clientX, e.clientY);
     this.view.canvas.setPointerCapture(e.pointerId);
     this.g = {
       id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, base: this.doc, hit, away: !hit, over: null,

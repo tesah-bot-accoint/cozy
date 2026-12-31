@@ -32,3 +32,18 @@ test('a click on a roof does not cut the wall hidden under it, a click where the
   await click(page, 0.5, 0.5, 0); expect(await kinds(page)).toEqual([]);
   await expect(page.locator('#hint')).toContainText('room');
 });
+test('Erase and Move leave a wall alone that is hidden behind a roof', async ({ page }) => {
+  await open(page);
+  await draw(page, [[-2.5, -2], [2.5, -2], [2.5, 2], [-2.5, 2], [-2.5, -2]]);
+  const doc = () => page.evaluate(() => { window.cozy.editor.finish(); return JSON.stringify(window.cozy.editor.doc.walls); }), before = await doc();
+  const [[x, y]] = await toScreen(page, [[0, 0.3]], 3.6);
+  await page.click('#tool-move');
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 60, y + 40, { steps: 5 }); await page.mouse.up();
+  expect(await doc()).toBe(before);
+  await page.click('#tool-erase');
+  await page.mouse.click(x, y);
+  expect(await doc()).toBe(before);
+  // The wall itself can still be erased where it shows.
+  await click(page, 0, 0.5, 2);
+  expect(await walls(page)).toBe(0);
+});

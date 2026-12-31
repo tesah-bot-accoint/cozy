@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in review 15 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | fifteenth review fixed, in review 16 | 8 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | DONE (nothing found in reviews 12 to 15) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | DONE (nothing found in reviews 12 to 15) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | DONE (nothing found in review 15) | 1 | `tests/save.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in reviews 15 and 16 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | sixteenth review fixed, in review 17 | 9 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | DONE (nothing found in reviews 12 to 16) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | DONE (nothing found in reviews 12 to 16) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | DONE (nothing found in reviews 15 and 16) | 1 | `tests/save.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -130,15 +130,26 @@ Stones, windows and doors, plants, saving and undo: nothing found. Now in `app13
 - Pinholes of about 2 cm2 between the parts of roofs over more than six rooms: the parts overlapped by 3 cm, but outlines are simplified by up to 3.5 cm. Now 6 cm. Fixed.
 - Speed on packed boards: see Open issue.
 
+### Whole-app review (sixteenth review)
+Stones, windows and doors, plants, saving and undo: nothing found. Now in `app14.breaker.test.ts` and `e2e/openings.spec.ts`:
+- A house corner cut off by a slanting wall could stay without roof (up to 0.24 m2, 42 of 1,200 random cuts). The search for floorless strips only looked where another wall was within 0.66 m, and a triangle's corner can be further away. Now it looks up to 1.2 m across, but only where no floor lies between. Fixed.
+- Closed floors under about 0.03 m2 could stay without roof. The smallest pocket looked for is now 5 cm2 (was 100), walls count as 4 mm thicker there (was 10) and their round ends are drawn to 2 mm (was 20). Fixed.
+- Found while checking: the wider search could list the same strip twice, and then which roof part got which outline depended on the order of the edits (9 of 600 random scenes differed step by step). Doubles are dropped; the test builds 120 scenes both ways. Fixed.
+- The wider search first took 22 ms with rows of walls 0.5 m apart. Strips are now looked up per tile: 6 ms.
+- Erase and Move worked through a roof on the wall hidden behind it. Fixed. The first version of the browser test passed without the fix, because its click met no wall; it now uses the reviewer's spot and was seen to fail first.
+- I wanted to raise the smallest floor the new test looks at from 40 to 50 cm2, to pass one last scene. That would have weakened a test, so it stays at 40 and the code was changed.
+- `bare`, `box` and `build` moved unchanged from `app13.breaker.test.ts` to `tests/bare.ts`, to share them.
+- Speed: same as the version before, compared in turns. More boards over the line are in Open issue.
+
 ## Next
-Review 16, fix what it finds, then the fresh-copy check twice in a row.
+Review 17, fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:
-1. Small edits among 200 loose, tangled walls: 9 to 15 of 60 tried take 16-28 ms. They change one room of 90-290 m2 with 60-100 corners, whose outline and roof are then made anew. The time is spread over many stages, so no single fix is left; it would take a roof that is updated piece by piece.
+1. Small edits among 200 loose, tangled walls: 9 to 23 of 60 tried take 16-37 ms. With 6 m walls spread over the whole board 3 to 7 of 60 do, up to 37 ms. They change one room of 90-290 m2 with 60-100 corners, whose outline and roof are then made anew. The time is spread over many stages, so no single fix is left; it would take a roof that is updated piece by piece.
 2. Very large single edits, from roughly 20 m of round wall or 30 m of straight wall drawn in one go: 30-66 ms in total.
 3. Moving a wall that many others are joined to: about 28 ms in a grid of streets (180 ms before the pull faded out), up to 140 ms among 200 walls tangled in 24 x 24 m.
-4. 200 overlapping circles: 20-65 ms for erasing, moving or drawing.
+4. 200 overlapping circles: 20-65 ms for erasing, moving or drawing. 200 small round towers: up to 21 ms for a 20 m wall across them.
 The app spreads the work over frames in slices of about 5 ms. In cases 1 and 2 the longest single step measured is 4.5 ms; in case 3 one slice took up to 20 ms, which can drop a frame.
 5. The heaviest edits in the ordinary test villages (a circle 6 m wide drawn through 200 walls) take 13-15 ms at best, 16-20 ms when the test machine is slow. So `walls.perf`, `app3`, `app5` and `app10` can each miss the line by a little on a slow run. The time is spread over some thirty steps of less than 1 ms each.
 Timings on the test machine vary by up to 2x from moment to moment, so other speed tests can fail there now and then.
@@ -157,7 +168,7 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 - Added a Move tool (M): drag a side, corner or curve; joined walls follow.
 - In Build mode a click low on a wall cuts a door, higher up a window; clicking an opening removes it. If the exact spot has no room, the nearest one within 1.6 m is used.
 - An opening whose wall is crossed by a later wall is bricked up, and comes back when that wall goes.
-- Clicks on a roof never cut the wall hidden under it.
+- Clicks on a roof never cut, move or erase the wall hidden under it.
 - Same seed, same plants: grass and flowers never move, they only make way. `?seed=5` in the address picks another meadow; each seed keeps its own scene.
 - Moving a wall: another wall that crosses it and ends within 1.5 m counts as joined and comes along.
 - In the sharpest roof folds a smooth spot of up to 0.25 square metres may stay without tiles (tested on 500 random L- and T-shapes). The roof below it is whole.

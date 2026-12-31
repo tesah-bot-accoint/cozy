@@ -1,25 +1,11 @@
 // Problems found by the separate agent in its fifteenth review.
 import { describe, expect, it } from 'vitest';
 import { area, boolean, ctUnion, toPath } from '../src/core/clip.ts';
-import { HALF } from '../src/core/constants.ts';
-import { addWall, emptyDoc, type Doc, type Pt } from '../src/core/doc.ts';
-import { inRing } from '../src/core/geom.ts';
+import { addWall, emptyDoc, type Pt } from '../src/core/doc.ts';
 import { dragWall } from '../src/core/move.ts';
 import { World } from '../src/core/world.ts';
-import { distToWalls, mulberry } from './helpers.ts';
-
-const build = (d: Doc) => { const w = new World(); w.setDoc(d); return w; };
-const box = (x0: number, z0: number, x1: number, z1: number): Pt[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
-/** Spots of this ground, or of the walls around it, without a roof. The loop is given by its centre line. */
-function bare(d: Doc, loop: Pt[], step = 0.08): string[] {
-  const roofs = build(d).roofs().map((r) => r.outline), flat = loop.flat(), out: string[] = [], xs = loop.map((p) => p[0]), zs = loop.map((p) => p[1]);
-  const only: Doc = { ...emptyDoc(1), walls: [{ id: 1, pts: loop, closed: true }] };
-  for (let x = Math.min(...xs) - HALF; x <= Math.max(...xs) + HALF; x += step) for (let z = Math.min(...zs) - HALF; z <= Math.max(...zs) + HALF; z += step) {
-    if (!inRing(flat, x, z) && distToWalls(only, x, z) > HALF - 0.01) continue;
-    if (!roofs.some((r) => inRing(r, x, z))) out.push(`${x.toFixed(2)},${z.toFixed(2)}`);
-  }
-  return out;
-}
+import { bare, box, build } from './bare.ts';
+import { mulberry } from './helpers.ts';
 
 describe('whole app, fifteenth review', () => {
   it('a wall close beside an outer wall does not leave that one bare', () => {
