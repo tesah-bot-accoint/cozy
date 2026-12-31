@@ -63,3 +63,12 @@ test('a stroke that ends or starts on a wall face joins that wall and otherwise 
   near(w[0][0], 0, 5); near(w[0][1], 0, 0);
   near(w[1][0], 3, 0); near(w[1][1], 3, 5);
 });
+test('dragging from between the tool buttons selects no text', async ({ page }) => {
+  await open(page);
+  const b = (await page.locator('#tools').boundingBox())!, m = (await page.locator('#tool-move').boundingBox())!;
+  for (const [x, y] of [[m.x - 2, m.y + m.height / 2], [m.x + m.width / 2, b.y + 2], [m.x + m.width + 2, b.y + b.height - 2]]) {
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(500, 300, { steps: 5 });
+    expect(await page.evaluate(() => String(getSelection()))).toBe('');
+    await page.mouse.up();
+  }
+});

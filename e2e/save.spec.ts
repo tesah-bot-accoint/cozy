@@ -54,3 +54,17 @@ test('a kept scene that cannot be read is put aside and the app still starts', a
   expect(await walls(page)).toBe(0);
   expect(await page.evaluate(() => localStorage.getItem('hearthdoodle:unreadable'))).toContain('[1,1]');
 });
+test('two tabs with the same scene keep each other up to date and lose nothing', async ({ page, context }) => {
+  const errors = await open(page), other = await context.newPage(), more = await open(other);
+  await page.bringToFront();
+  await draw(page, [[-5, -3], [1, -3]]); await draw(page, [[-5, 3], [1, 3]]);
+  await expect.poll(() => walls(other)).toBe(2);
+  await other.bringToFront();
+  await draw(other, [[4, -4], [4, 4]]);
+  await expect.poll(() => walls(page)).toBe(3);
+  await page.close({ runBeforeUnload: true }); await other.close({ runBeforeUnload: true });
+  const again = await context.newPage(); await open(again);
+  expect(await walls(again)).toBe(3);
+  await again.keyboard.press('Control+z'); expect(await walls(again)).toBe(2);
+  expect([...errors, ...more]).toEqual([]);
+});

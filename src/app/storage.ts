@@ -12,6 +12,8 @@ export class Storage {
     this.editor = editor; this.key = key;
     addEventListener('pagehide', () => this.flush());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.flush(); });
+    // Another tab kept a newer scene: show that one here too, or the next edit here would wipe it out.
+    addEventListener('storage', (e) => { if (e.key === this.key && e.newValue) this.follow(e.newValue); });
   }
 
   /** Bring back what was here last time. */
@@ -24,6 +26,13 @@ export class Storage {
     // Never throw away something that cannot be read: put it aside.
     try { localStorage.setItem(this.key + ':unreadable', text); } catch { /* No room. */ }
     this.editor.onNote('The scene from last time could not be read.');
+  }
+
+  private follow(text: string) {
+    const h = unpack(text);
+    if (!h) return;
+    this.editor.load(h);
+    this.kept = pack(h);
   }
 
   /** Save soon, but not in the middle of the edit. */

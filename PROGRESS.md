@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in reviews 15 to 17 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | seventeenth review fixed, in review 18 | 10 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | DONE (nothing found in reviews 12 to 17) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | DONE (nothing found in reviews 12 to 17) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | DONE (nothing found in reviews 15 to 17) | 1 | `tests/save.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in reviews 15 to 18 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | DONE (nothing found in review 18) | 10 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | DONE (nothing found in reviews 12 to 18) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | DONE (nothing found in reviews 12 to 18) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | review 18 found one problem, fixed, in review 19 | 2 | `tests/save.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -148,8 +148,14 @@ Stones, windows and doors, plants, saving and undo: nothing found. Now in `app15
 - Rows of walls 0.6 m apart then took 28 ms; the answers for unchanged spots are now remembered: 9 ms. Other speeds are as before, compared in turns.
 - Known limit: 0.02 m2 of wall top bare beside 0.01 m2 of floor in 1 of 850 random scenes.
 
+### Whole-app review (eighteenth review)
+Stones, roofs, windows and doors, plants, undo: nothing found (2,260 random scenes, 500 houses with 1,482 pulls). Now in `e2e/save.spec.ts` and `e2e/walls.spec.ts`, both seen to fail first:
+- Two tabs on the same scene overwrote each other: the last one to save won and the other's walls were gone. A tab now takes over a newer scene as soon as another tab keeps one. Fixed.
+- Dragging from the gap between two tool buttons selected their labels. Fixed.
+- Speed: the same kinds of boards over the line as before, see Open issue. New: on 200 heavily overlapping strokes a circle of 20 m radius held the page for 57 ms in one go, a 40 x 24 m house for 37 ms.
+
 ## Next
-Review 18, fix what it finds, then the fresh-copy check twice in a row.
+Review 19 (mainly saving), fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:
@@ -158,6 +164,7 @@ BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds 
 3. Moving a wall that many others are joined to: about 28 ms in a grid of streets (180 ms before the pull faded out), up to 140 ms among 200 walls tangled in 24 x 24 m.
 4. 200 overlapping circles: 20-65 ms for erasing, moving or drawing. 200 small round towers: 21-37 ms for a long wall or a big ring across them.
 The app spreads the work over frames in slices of about 5 ms. In cases 1 and 2 the longest single step measured is 4.5 ms; in case 3 one slice took up to 20 ms, which can drop a frame.
+On 200 heavily overlapping strokes one slice of a very large loop took up to 57 ms.
 5. The heaviest edits in the ordinary test villages (a circle 6 m wide drawn through 200 walls) take 13-15 ms at best, 16-20 ms when the test machine is slow. So `walls.perf`, `app3`, `app5` and `app10` can each miss the line by a little on a slow run. The time is spread over some thirty steps of less than 1 ms each.
 Timings on the test machine vary by up to 2x from moment to moment, so other speed tests can fail there now and then.
 
@@ -184,3 +191,4 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 - Curves may be 1.5 cm off the drawn line, so that they need fewer points.
 - When a wall moves, a door or window that no longer fits slides to the nearest place with room.
 - Opening a file asks first if there is something on the board. A kept scene that cannot be read is put aside, not deleted.
+- Tabs that show the same scene follow each other: what is drawn in one appears in the others.
