@@ -23,7 +23,7 @@ const BROAD = 0.4;
 const LOOSE = SEAL - 0.0708;
 
 /** For ground between walls so close together that no floor is left, walls count as hardly more than lines. */
-const LINE = 0.03;
+const LINE = 0.015;
 /** Walls closer together than this may leave no floor between them. */
 const PAIR = 2 * SEAL + 0.02;
 /** In the corner of a small triangle, the wall across can be this far away. */
@@ -36,6 +36,7 @@ interface Scan {
   /** The free ground there and the holes in it. */ rings: number[][]; box: Box;
   /** The walls in view, and whether they close that ground in. */ segs: SegLike[]; shut: boolean; /** Just the walls around that ground. */ walls: SegLike[];
   /** The rooms in view, and a spot in the open that can be reached. While these stay, so does the rest. */ by: string; /** What can be seen of those rooms' outlines. */ sides: string; out: [number, number] | null;
+  /** Whether spots are in it, by x and then z. */ told?: Map<number, Map<number, boolean>>;
   room?: Room | null; /** Whether there is any floor in it. */ floor?: boolean; at: [number, number];
 }
 /** The least distance from a ring to a segment, 0 if they cross. */
@@ -51,7 +52,7 @@ function apart(f: number[], s: SegLike): number {
   }
   return Math.sqrt(d);
 }
-/** Spots right beside walls that have another wall close by on that side, for the tile at x0, z0. */
+/** Spots right beside walls that have another wall close by on that side, each with the spot midway, for the tile at x0, z0. */
 function slim(segs: SegLike[], x0: number, z0: number, shut: (k: number) => boolean): number[] {
   const out: number[] = [];
   for (const s of segs) {
@@ -65,7 +66,7 @@ function slim(segs: SegLike[], x0: number, z0: number, shut: (k: number) => bool
       for (let q = 0; q < k; q++) {
         const at = ((q + 0.5) * l) / k, f = (at - a) / (b - a);
         if (f < 0 || f > 1) continue;
-        const d = u + (v - u) * f, g = Math.abs(d), x = s.ax + dx * at, z = s.az + dz * at, w = Math.sign(d) * (LINE + 0.01);
+        const d = u + (v - u) * f, g = Math.abs(d), x = s.ax + dx * at, z = s.az + dz * at, w = Math.sign(d) * (LINE + 0.002);
         // Each pair once: in the tile that has the middle between them.
         if (g < 2 * LINE + 0.1 || g > ACROSS || Math.floor((x - (dz * d) / 2 - x0) / TILE) || Math.floor((z + (dx * d) / 2 - z0) / TILE)) continue;
         // With floor on the way, there is a room or open ground.
@@ -74,7 +75,7 @@ function slim(segs: SegLike[], x0: number, z0: number, shut: (k: number) => bool
           const i = Math.floor((x - dz * e * Math.sign(d) - x0) / CELL), j = Math.floor((z + dx * e * Math.sign(d) - z0) / CELL);
           free = i >= 0 && j >= 0 && i < N && j < N && !shut(i * N + j);
         }
-        if (!free) out.push(x - dz * w, z + dx * w);
+        if (!free) out.push(x - dz * w, z + dx * w, x - (dz * d) / 2, z + (dx * d) / 2);
       }
     }
   }
@@ -101,6 +102,15 @@ function toBox(b: Box, s: SegLike): number {
 }
 const inBox = (b: Box, x: number, z: number) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1;
 const inScan = ({ rings, box }: Scan, x: number, z: number) => rings.length > 0 && inBox(box, x, z) && inRing(rings[0], x, z) && !rings.some((h, i) => i > 0 && inRing(h, x, z));
+/** The same, for spots that are asked about again with every edit: remembers its answers. */
+const seenIn = (s: Scan, x: number, z: number): boolean => {
+  if (!inBox(s.box, x, z)) return false;
+  let row = (s.told ??= new Map()).get(x);
+  if (!row) s.told.set(x, (row = new Map()));
+  let is = row.get(z);
+  if (is === undefined) row.set(z, (is = inScan(s, x, z)));
+  return is;
+};
 interface Cut { outline: number[]; snug: () => number[] }
 /** The rooms found for an area, and the walls that say so. */
 interface Known { rooms: Room[]; walls: Set<number> }
@@ -496,7 +506,7 @@ export class Rooms {
       if (r !== EMPTY) for (let l = 0; l < r.n; l++) if (roofOf[this.base[t] + l] < 0) spots.push(...this.spot([[t, l]]));
       for (let i = 0; i < spots.length; i += 2) {
         const x = spots[i], z = spots[i + 1];
-        if (there[t]?.some((k) => covers(rooms[k], boxes[k], x, z)) || done[t]?.some((s) => inScan(s, x, z))) continue;
+        if (there[t]?.some((k) => covers(rooms[k], boxes[k], x, z)) || done[t]?.some((s) => seenIn(s, x, z))) continue;
         if (i < (r.tight?.length ?? 0) && beside(x, z)) continue;
         const s = yield* this.scan([x, z], THIN, rooms, boxes, near, changed, roofOf, scans);
         if (s.rings.length) put(done, s.box, s);
@@ -512,23 +522,27 @@ export class Rooms {
 
   /** Ground between walls so close together that there is no floor, but which belongs to a house: its outer wall beside another one, or a very narrow arm. */
   private *strips(near: (t: number) => SegLike[], rooms: Room[], roofOf: Int32Array, changed: SegLike[], scans: Map<string, Scan>): Generator<void, Room[]> {
-    const found: Scan[] = [], done: Scan[][] = [], boxes = rooms.map((r) => boxOf(r.outline)), at = (v: number) => Math.max(0, Math.min(NT - 1, Math.floor((v + GRID_HALF) / TILE)));
+    const put = (by: Scan[][], s: Scan) => { for (let i = at(s.box.x0); i <= at(s.box.x1); i++) for (let j = at(s.box.z0); j <= at(s.box.z1); j++) (by[i * NT + j] ??= []).push(s); };
+    const slots: number[][] = [], found: Scan[] = [], done: Scan[][] = [], boxes = rooms.map((r) => boxOf(r.outline)), at = (v: number) => Math.max(0, Math.min(NT - 1, Math.floor((v + GRID_HALF) / TILE)));
     for (let t = 0; t < NT * NT; t++) {
       const spots = this.raster[t].slim;
       if (!spots?.length) continue;
       const X = Math.floor(t / NT) * TILE - GRID_HALF, Z = (t % NT) * TILE - GRID_HALF, tile = { x0: X, x1: X + TILE, z0: Z, z1: Z + TILE }, here = rooms.map((_, k) => k).filter((k) => meets(boxes[k], tile, PAIR));
-      for (let i = 0; i < spots.length; i += 2) {
+      for (let i = 0; i < spots.length; i += 4) {
         const x = spots[i], z = spots[i + 1];
-        if (here.some((k) => inBox(boxes[k], x, z) && inRing(rooms[k].outline, x, z)) || done[t]?.some((s) => inScan(s, x, z))) continue;
+        if (here.some((k) => inBox(boxes[k], x, z) && inRing(rooms[k].outline, x, z))) continue;
+        const g = 2 * len(spots[i + 2] - x, spots[i + 3] - z) + 2 * LINE;
+        if (g > 2 * THIN + 0.004 && g < PAIR) slots.push([x, z, spots[i + 2], spots[i + 3]]);
+        if (done[t]?.some((s) => seenIn(s, x, z))) continue;
         const s = yield* this.scan([x, z], LINE, rooms, boxes, near, changed, roofOf, scans);
         if (!s.rings.length) continue;
         found.push(s);
-        for (let i = at(s.box.x0); i <= at(s.box.x1); i++) for (let j = at(s.box.z0); j <= at(s.box.z1); j++) (done[i * NT + j] ??= []).push(s);
+        put(done, s);
       }
     }
-    // Those that touch a room, those that touch these, and so on.
+    // Those that touch a room, those that touch these, and so on. A strip between two loops goes all the way round: the room is in its hole.
     const touch = (f: number[], g: number[], far: number) => { for (let i = 0; i < g.length; i += 2) { const j = (i + 2) % g.length; if (apart(f, { ax: g[i], az: g[i + 1], bx: g[j], bz: g[j + 1] } as SegLike) < far) return true; } return false; };
-    let left = found.filter((s) => s.shut), next = left.filter((s) => (s.floor ??= buffer(chain(s.walls), HALF, 0.01).some((p) => area(p) < -MIN_AREA && inScan(s, p[0].X / SCALE, p[0].Y / SCALE))) || rooms.some((r, k) => meets(boxes[k], s.box, 0.02) && touch(s.rings[0], r.outline, 0.02)));
+    let left = found.filter((s) => s.shut), next = left.filter((s) => (s.floor ??= buffer(chain(s.walls), HALF, 0.01).some((p) => area(p) < -MIN_AREA && inScan(s, p[0].X / SCALE, p[0].Y / SCALE))) || rooms.some((r, k) => meets(boxes[k], s.box, 0.02) && s.rings.some((f) => touch(f, r.outline, 0.02))));
     const out: Room[] = [];
     while (next.length) {
       const now = next;
@@ -539,7 +553,20 @@ export class Rooms {
         if (room && ![rooms, out].some((q) => q.some((o) => o.outline.length === room.outline.length && o.outline.every((v, i) => v === room.outline[i])))) out.push(room);
       }
       left = left.filter((s) => !now.includes(s));
-      next = left.filter((s) => now.some((o) => meets(o.box, s.box, 0.1) && touch(s.rings[0], o.rings[0], 0.1)));
+      next = left.filter((s) => now.some((o) => meets(o.box, s.box, 0.1) && s.rings.some((f) => o.rings.some((g) => touch(f, g, 0.1)))));
+    }
+    // A slot between two walls can have floor and yet be too narrow to be seen, if a roof from one side ends on it.
+    const seen: Scan[][] = [];
+    for (const [x, z, mx, mz] of slots) {
+      if (out.some((r) => inRing(r.outline, x, z)) || seen[at(mx) * NT + at(mz)]?.some((s) => seenIn(s, mx, mz))) continue;
+      const s = yield* this.scan([mx, mz], THIN, [], [], near, changed, roofOf, scans);
+      if (!s.rings.length) continue;
+      put(seen, s);
+      if (s.room === undefined) {
+        const back = s.shut && toPath(s.rings[0]).reverse(), got = back && -area(back) > MIN_GAP && around(chain(s.walls), [back], [mx, mz], THIN, MIN_GAP);
+        s.room = got ? { id: this.nextId++, ...trimmed(got) } : null;
+      }
+      if (s.room) out.push(s.room);
     }
     return out;
   }
