@@ -47,3 +47,15 @@ test('Erase and Move leave a wall alone that is hidden behind a roof', async ({ 
   await click(page, 0, 0.5, 2);
   expect(await walls(page)).toBe(0);
 });
+test('a shaky click on a wall still cuts a door, a real drag from it still draws', async ({ page }) => {
+  await open(page); await draw(page, [[-4, 0], [4, 0]]);
+  const doors = () => page.evaluate(() => window.cozy.editor.doc.openings.length);
+  const [[x, y]] = await toScreen(page, [[0, 0.25]], 0.5);
+  for (const [dx, dy] of [[3, 0], [6, 0], [-10, 0], [0, 8], [7, 7], [-11, 11], [16, 0]]) {
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, { steps: 4 }); await page.mouse.up();
+    expect([dx, dy, await doors(), await walls(page)]).toEqual([dx, dy, 1, 1]);
+    await page.keyboard.press('Control+z'); expect(await doors()).toBe(0);
+  }
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 90, { steps: 8 }); await page.mouse.up();
+  expect([await doors(), await walls(page)]).toEqual([0, 2]);
+});

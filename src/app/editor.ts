@@ -10,6 +10,8 @@ import { History } from './history.ts';
 
 export type Tool = 'build' | 'move' | 'erase';
 const CLICK = 5; // pixels
+/** On a wall in Build mode, where a click means a door or a window: no wall this short is meant. */
+const SHAKY_CLICK = 18;
 /** Milliseconds of building per frame. Anything longer continues in the next frame. */
 const SLICE = 6;
 
@@ -149,7 +151,7 @@ export class Editor {
   private move(e: PointerEvent) {
     const g = this.g;
     if (!g || e.pointerId !== g.id) return;
-    if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < CLICK) return;
+    if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < (this.tool === 'build' && g.hit ? SHAKY_CLICK : CLICK)) return;
     g.moved = true;
     if (this.tool === 'build') {
       const list = e.getCoalescedEvents?.() ?? [];
