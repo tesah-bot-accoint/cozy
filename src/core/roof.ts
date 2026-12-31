@@ -2,7 +2,7 @@
 // and carries a row of tiles. That works for any shape: hips, valleys and cones appear by themselves.
 import earcut from 'earcut';
 import type { Path, Paths } from 'clipper-lib';
-import { area, boolean, ctDifference, ctUnion, fromPath, inPath, jtMiter, moveSides, offset, SCALE, tidy, toPath } from './clip.ts';
+import { area, boolean, ctDifference, ctIntersection, ctUnion, fromPath, inPath, jtMiter, moveSides, offset, SCALE, tidy, toPath } from './clip.ts';
 import { WALL_HEIGHT } from './constants.ts';
 import type { Pt } from './doc.ts';
 import { distSeg2, inRing, len, rdp } from './geom.ts';
@@ -110,10 +110,13 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     const s = list[i], { u0, du } = place(s, t);
     const free = (r: number) => {
       const at = u0 + du * r, x = s.x + s.ux * at - s.uz * run * r, z = s.z + s.uz * at + s.ux * run * r, d = run * r - 0.02;
-      if (d <= 0) return true;
+      // Past an inner corner a tile may even start beyond the opposite edge.
+      if (d <= 0) return r * run < 0.002 || inRing(f, x, z);
       for (let j = 0; j < list.length; j++) {
         // Specks have no slope worth the name, and may point anywhere.
         if (j === i || list[j].l < 0.03) continue;
+        // Round an inner corner the two slopes only meet in the valley: neither ends the other.
+        if (s.a < 0 && j === (i || list.length) - 1 || s.b < 0 && j === (i + 1) % list.length) continue;
         // At an inner corner a slope carries on past the end of its side, up to the valley.
         const q = list[j], X = x - q.x, Z = z - q.z, h = Z * q.ux - X * q.uz;
         if (h >= d || h <= -d) continue;
@@ -149,8 +152,9 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       for (let q = 0; q < k; q++) {
         const t = (q + 0.5) / k, { u0, du } = place(list[i], t);
         // Tiles start a little below the row and run up under the next one, unless the slope ends here.
-        const lo = -Math.max(0.12, Math.min(1, 0.06 / run)), most = last ? 1 + 0.035 / run : part < 1 ? 1 : 1.22, hi = wide ? most : climb(f, list, i, t, run, most);
-        if (hi < 0.1) continue;
+        const lo = -Math.max(0.12, Math.min(1, 0.06 / run)), most = last ? 1 + 0.06 / run : part < 1 ? 1 : 1.22, free = wide ? most : climb(f, list, i, t, run, most);
+        if (free < 0.02) continue;
+        const hi = Math.min(most, free + 0.03 / run);
         const mid = (lo + hi) / 2, long = hi - lo, at = u0 + du * mid;
         tiles.push(
           x + ux * at - uz * run * mid, y + rise * mid, z + uz * at + ux * run * mid, ux, uz,
@@ -198,9 +202,9 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       last = true;
       let round = 0;
       for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; round += len(q.X - p[i].X, q.Y - p[i].Y) / SCALE; }
-      // The ridge of any strip lies between area / perimeter and twice that. Where the sides meet is a good first guess.
+      // The ridge of an even strip lies between area / perimeter and twice that, but a wing may be wider than the rest. Where the sides meet is a good first guess.
       const guess = Math.max(...list.map((s, i) => climb(f, list, i, 0.5, s.part * step, 1.2) * s.part * step));
-      let a = 0, b = Math.min(step, (2.1 * area(p)) / round);
+      let a = 0, b = Math.min(step, Math.max((2.1 * area(p)) / round, guess));
       for (let i = 0; i < 4 && b - a > 0.012; i++) { const mid = i ? (a + b) / 2 : Math.min(b, guess) - 0.008, t = mid > a ? cut(mid, 1e-5) : []; if (t.length) { a = mid; inner = t; if (!i) break; } else b = Math.max(mid, 0.012); }
       step = a;
     }
@@ -238,6 +242,38 @@ function apart(a: Path, b: Path): number {
   return Math.sqrt(best) / SCALE;
 }
 
+/** Outlines with eaves of this share of their full width, in one piece. */
+const eaves = (rims: readonly Rim[], share: number): Paths => {
+  const all = rims.flatMap((e) => offset([e.p], e.eave * share, jtMiter, 2));
+  return boolean(ctUnion, all, []);
+};
+/** Open ground, big enough to matter, that these outlines close in. */
+const yards = (p: Paths): Paths => p.filter((q) => area(q) < -YARD);
+const YARD = 0.3;
+/**
+ * Where eaves meet across a gateway, the yard behind it would disappear under the roof. Pull them
+ * back in the yard and the gateway, just enough to keep the way in open to the sky.
+ */
+function opened(rims: readonly Rim[], full: Paths): Paths {
+  const outer = (p: Paths) => p.filter((q) => area(q) > 0);
+  let out = full;
+  if (!yards(out).length) return outer(out);
+  let a = 0, b = 1;
+  for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (yards(eaves(rims, m)).length) b = m; else a = m; }
+  // No way in at all: the walls themselves close it.
+  if (!a) return outer(out);
+  const small = eaves(rims, a * 0.75);
+  for (let far = 0.3; far < 12 && yards(out).length; far += 0.3) {
+    const hole = yards(out).map((q) => q.slice().reverse());
+    const free = boolean(ctDifference, offset(hole, far, jtMiter, 2), small);
+    // Only what the yard leads to, not the other side of the house.
+    const mine = free.filter((q) => area(q) < 0 || boolean(ctIntersection, [q], hole).length);
+    const next = boolean(ctDifference, full, mine);
+    if (!yards(next).length) out = next;
+  }
+  return outer(out);
+}
+
 export class Roofs {
   private rims = new Map<Room, Rim>();
   private gaps = new Map<string, number>();
@@ -268,7 +304,7 @@ export class Roofs {
     this.gaps = gaps;
     for (const [i, j, g] of pairs) if (root(i) !== root(j)) { const e = Math.max(0.004, g / 2 - 0.004); eave[i] = Math.min(eave[i], e); eave[j] = Math.min(eave[j], e); }
     list.forEach(([, e], i) => {
-      if (e.eave !== eave[i]) { e.eave = eave[i]; e.out = offset([e.p], eave[i], jtMiter, 2).sort((a, b) => area(b) - area(a))[0]; }
+      if (e.eave !== eave[i]) { e.eave = eave[i]; e.out = opened([e], offset([e.p], eave[i], jtMiter, 2)).sort((a, b) => area(b) - area(a))[0]; }
     });
     const name = (i: number) => `${list[i][0].id}@${eave[i]}`;
     const make = function* (this: Roofs, key: string, shape: () => Paths): Generator<void> {
@@ -290,8 +326,8 @@ export class Roofs {
     for (const s of sets.values()) {
       if (s.length <= WHOLE) {
         // A stable order, whatever order the rooms were found in.
-        const paths = s.map((i) => list[i][1].out).sort(before);
-        yield* make(s.map(name).sort().join('+'), () => (paths.length > 1 ? boolean(ctUnion, paths, []) : paths));
+        const mine = s.map((i) => list[i][1]).sort((a, b) => before(a.out, b.out) || before(a.p, b.p)), paths = mine.map((e) => e.out);
+        yield* make(s.map(name).sort().join('+'), () => (paths.length > 1 ? opened(mine, boolean(ctUnion, paths, [])) : paths));
       } else for (const i of s) {
         // Each spot belongs to the first room whose eaves reach it. A little overlap hides the seam.
         const me = list[i][1], first = near[i].filter((j) => root(j) === root(i) && before(list[j][1].p, me.p) < 0);

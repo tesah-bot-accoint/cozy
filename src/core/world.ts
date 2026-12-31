@@ -78,6 +78,9 @@ export class World {
     return out;
   }
 
+  /** Is this spot closed in by walls? */
+  enclosed(x: number, z: number): boolean { return this.rooms.enclosed(x, z); }
+
   /** The wall whose centreline is closest to a point, if one is within r. `skip` ignores one wall. */
   nearestWall(x: number, z: number, r: number, skip = -1): { wall: Wall; s: number; d: number } | null {
     let best: Seg | null = null, d = r * r;

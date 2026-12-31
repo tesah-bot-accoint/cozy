@@ -53,6 +53,8 @@ export class Rooms {
   /** Room number per label, 0 = outdoors. */
   private roomOf: Int32Array = new Int32Array(NT * NT + 1);
   private byMembers = new Map<string, Room | null>();
+  /** Areas that look closed in but have no outline, even with all walls around in view. */
+  private failed = new Set<string>();
   private byWalls = new Map<string, Room[]>();
   /** Per segment, the grid areas beside it. Only good during one update. */
   private beside = new Map<number, number[]>();
@@ -196,28 +198,49 @@ export class Rooms {
       let room = clean ? this.byMembers.get(key) : undefined;
       if (room?.needs) for (const t of room.needs) if (dirty.has(t)) { room = undefined; break; }
       if (room === undefined) { room = yield* this.measure(m, near, seenWalls); yield; }
-      if (!room) { if (m.reduce((a, [t, l]) => a + this.raster[t].size[l], 0) > POCKET) lost.push(m); else seen.set(key, null); continue; }
+      if (!room) { seen.set(key, null); if (m.reduce((a, [t, l]) => a + this.raster[t].size[l], 0) > POCKET) lost.push(m); continue; }
       seen.set(key, room);
       if (!list.includes(room)) list.push(room);
       for (const [t, l] of m) roomOf[this.base[t] + l] = room.id;
     }
     // The grid can see two rooms where walls almost touch but the exact outline is one, so that
-    // neither half knows enough walls. Look again at all of those together, then at everything.
-    for (const wide of [false, true]) for (let i = 0; i < lost.length; i++) {
-      const m = lost[i], at = this.spot(m);
-      let room = list.find((r) => inRing(r.floor, at[0], at[1])) ?? null;
-      if (!room) {
-        const all = new Map<number, SegLike>(), tiles = wide ? this.raster.flatMap((r, t) => (r === EMPTY ? [] : [t])) : lost.flat().map((q) => q[0]);
-        for (const t of new Set(tiles)) for (const s of near(t)) all.set(s.uid, s);
-        room = this.look([...all.values()].sort(order), at, seenWalls);
-        if (room) trimmed(room);
-        yield;
+    // neither half knows enough walls. Look again at all lost ones close to each other together,
+    // then also at the walls further around them.
+    const failed = new Set<string>(), ring = (tiles: Iterable<number>, by: number) => {
+      const out = new Set<number>();
+      for (const t of tiles) for (let i = -by; i <= by; i++) for (let j = -by; j <= by; j++) { const a = Math.floor(t / NT) + i, b = (t % NT) + j; if (a >= 0 && b >= 0 && a < NT && b < NT) out.add(a * NT + b); }
+      return out;
+    };
+    const groups: { members: [number, number][][]; tiles: Set<number>; around: Set<number> }[] = [];
+    for (const m of lost) {
+      const g = { members: [m], tiles: new Set(m.map((q) => q[0])), around: ring(m.map((q) => q[0]), 1) };
+      for (let i = 0; i < groups.length; i++) if ([...groups[i].tiles].some((t) => g.around.has(t))) {
+        const [o] = groups.splice(i--, 1);
+        g.members = [...o.members, ...g.members]; for (const t of o.tiles) g.tiles.add(t); for (const t of o.around) g.around.add(t);
       }
-      if (!room) continue;
-      if (!list.includes(room)) list.push(room);
-      for (const [t, l] of m) roomOf[this.base[t] + l] = room.id;
-      lost.splice(i--, 1);
+      groups.push(g);
     }
+    for (const { members, tiles } of groups) {
+      const wider = ring(tiles, 2), id = members.map((m) => m.map((q) => q.join('.')).join()).join('/');
+      const clean = ![...wider].some((t) => dirty.has(t));
+      for (const m of members) {
+        const at = this.spot(m), key = `${id}@${at}`;
+        let room = list.find((r) => inRing(r.floor, at[0], at[1])) ?? null;
+        for (const view of [tiles, wider]) {
+          if (room || clean && this.failed.has(key)) break;
+          const all = new Map<number, SegLike>();
+          for (const t of view) for (const s of near(t)) all.set(s.uid, s);
+          room = this.look([...all.values()].sort(order), at, seenWalls);
+          if (room) trimmed(room);
+          yield;
+        }
+        if (!room) { failed.add(key); continue; }
+        if (!list.includes(room)) list.push(room);
+        for (const [t, l] of m) roomOf[this.base[t] + l] = room.id;
+      }
+    }
+    // Remembered only now: an update can be dropped half way.
+    this.failed = failed;
     // Loops too small or narrow for the grid, unless other rooms cover them completely.
     const add = (n: Nook) => { if (!list.includes(n.room) && n.spots.some(([x, z]) => !list.some((r) => inRing(r.outline, x, z)))) list.push(n.room); };
     for (const w of walls) for (const n of this.nooks(w)) add(n);
@@ -430,7 +453,13 @@ function around(lines: Paths, walls: Paths, at: [number, number], R: number, min
   if (!outline) return null;
   // Where walls meet at a shallow angle, that corner can lie far beyond the end of the walls. Keep to the walls then.
   const far = (SEAL * 1.5 + 0.2) * SCALE, near = (p: Path[number]) => lines.some((l) => l.some((b, i) => i > 0 && distSeg2(p.X, p.Y, l[i - 1].X, l[i - 1].Y, b.X, b.Y) < far * far));
-  if (outline.every(near)) return { outline: fromPath(outline), floor: fromPath(hole) };
+  // A corner beyond all walls may happen to lie beside some other one, so look along the sides too.
+  const along = (p: Path[number], i: number) => {
+    const q = outline[(i + 1) % outline.length], n = Math.ceil(len(q.X - p.X, q.Y - p.Y) / SCALE / 0.8);
+    for (let k = 0; k < n; k++) if (!near({ X: p.X + ((q.X - p.X) * k) / n, Y: p.Y + ((q.Y - p.Y) * k) / n })) return false;
+    return true;
+  };
+  if (outline.every(along)) return { outline: fromPath(outline), floor: fromPath(hole) };
   const raw = fromPath(outline), out: Traced = { outline: raw, floor: fromPath(hole), raw };
   out.trim = () => {
     const parts = boolean(ctIntersection, [outline], [hole, ...buffer(lines, SEAL * 1.45, 0.02)]).filter((p) => area(p) > 0).sort((a, b) => area(b) - area(a));

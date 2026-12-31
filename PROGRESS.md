@@ -76,11 +76,18 @@ Fixes: ground that walls and known rooms close in but no roof covers is now look
 Found on the way: a side a few millimetres long could leave a whole row without tiles (7.6 m2 in one case); one step in a very big room took 14 ms (now three steps); with less luck than usual the speed tests went over 16 ms.
 Speed: sides that run out are now handled by hand too (checked against the library in `clip.test.ts`), stones are 0.80 m long on average instead of 0.74. Tried and dropped: a longer rehearsal at start (no gain), taller roof rows (left patches without tiles).
 
+### Whole-app review (ninth review)
+Windows and doors, touch, saving and undo survived. Now in `app7.breaker.test.ts`:
+- Places that look closed on the grid but are not made every later edit slow (a far wall 0.6 -> 12 ms with three of them, up to 250 ms in crowded boards), because the failed search was repeated each time and looked at the whole board. It now looks nearby only and is remembered.
+- A yard with a gateway of 0.9 to 1.2 m between wall middles was roofed over, with grass underneath: the eaves met across the gateway. Eaves now shrink there so the yard stays open.
+- A rare tongue of roof over open ground (the seventh round's cut-back only looked at corners, not along the sides).
+- Bare strips and a bare spot beside the valley on some L- and T-roofs: tiles took the slope round an inner corner for an obstacle, and one estimate of the ridge height was too low. Random roofs with a bare patch over 0.25 m2: 41 of 900 before, 0 after.
+
 ## Next
 Whole-app review again until it finds nothing, then the fresh-copy check twice in a row.
 
 ## Open issue
-With 200 sections, ordinary edits take up to 11-14 ms in total. Very large single edits go over 16 ms in total: from roughly 20 m of round wall or 30 m of straight wall drawn in one go. Measured right across the village: a 60 m straight wall 27 ms, a 20 m wide circle 32 ms, a 28 m wide circle 66 ms, a very long scribble 47 ms. The app spreads this over frames in slices of about 5 ms; the longest single step is 5 ms, so nothing blocks, but the total is over the limit. Timings on the test machine vary by up to 2x from moment to moment, so a speed test can fail there now and then (seen in 1 of 8 runs) and pass when run again.
+With 200 sections, ordinary edits take up to 11-14 ms in total. Very large single edits go over 16 ms in total: from roughly 20 m of round wall or 30 m of straight wall drawn in one go. Measured right across the village: a 60 m straight wall 27 ms, a 20 m wide circle 32 ms, a 28 m wide circle 66 ms, a very long scribble 47 ms. The app spreads this over frames in slices of about 5 ms; the longest single step is 5 ms, so nothing blocks, but the total is over the limit. Timings on the test machine vary by up to 2x from moment to moment, so a speed test can fail there now and then (seen in about 1 of 6 full runs, on a different test each time) and pass when run again.
 
 ## Choices made
 - Name: Hearthdoodle. Look: a toy on a round felt board, rosy stone, plum and teal accents.
@@ -99,7 +106,7 @@ With 200 sections, ordinary edits take up to 11-14 ms in total. Very large singl
 - Clicks on a roof never cut the wall hidden under it.
 - Same seed, same plants: grass and flowers never move, they only make way. `?seed=5` in the address picks another meadow; each seed keeps its own scene.
 - Moving a wall: another wall that crosses it and ends within 1.5 m counts as joined and comes along.
-- In the sharpest roof folds a smooth spot of up to 0.25 square metres may stay without tiles. The roof below it is whole.
+- In the sharpest roof folds a smooth spot of up to 0.25 square metres may stay without tiles (tested on 500 random L- and T-shapes). The roof below it is whole.
 - Curves may be 1.5 cm off the drawn line, so that they need fewer points.
 - When a wall moves, a door or window that no longer fits slides to the nearest place with room.
 - Opening a file asks first if there is something on the board. A kept scene that cannot be read is put aside, not deleted.
