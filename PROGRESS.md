@@ -63,6 +63,9 @@ Found five more, now in `app2.breaker.test.ts` with random sweeps: about 1 in 15
 Walls, plants, saving and undo survived. Four problems, now in `app3.breaker.test.ts` with random sweeps: a side that stopped a little short of a wall was not carried along when that wall moved, so the roof vanished (an end that points at a wall and touches its body now counts as joined, and keeps its small distance); circles of 17-19 m went slightly over 16 ms; tiles stuck up out of L-shaped roofs (a wing can reach its ridge part of the way up a row: rows now stop there, and tiles never pass the slope from the other side); a second door could delete the first when both landed exactly at the minimum distance (rounding). A bricked-up door can no longer come back at the cost of an open one when a wall moves.
 Speed: simple outlines are offset by moving their corners, walls beside a room are looked up once, rooms include wall pieces hidden in sharp nooks at once instead of searching wider, curves keep fewer points. The coarser curves exposed a real bug: in a round tower a stone could stay in the doorway, because the cut ignored how far the wall bends at the door's edges. Fixed, with a sweep over 24 tower sizes.
 
+### Whole-app review (sixth review)
+Walls, moving, openings, plants, saving and undo survived. Three roof problems, now in `app4.breaker.test.ts`: loops under about 1 m across often got no roof (the 10 cm grid missed them; narrow closed walls are now also traced one by one); roofs with slanted inner corners had level shelves (triangles between two rows are now turned so they connect both rows, and a row that splits in two is halved); large patches beside sharp inner corners had no tiles (tiles at a valley now go straight up and disappear under the other slope). The new tests compare every roof with the ideal shape (within 25 cm) and look for untiled patches.
+
 ## Next
 Whole-app review again until it finds nothing, then the fresh-copy check twice in a row.
 
@@ -86,6 +89,7 @@ With 200 sections, ordinary edits take up to about 15 ms in total. Very large si
 - Clicks on a roof never cut the wall hidden under it.
 - Same seed, same plants: grass and flowers never move, they only make way. `?seed=5` in the address picks another meadow; each seed keeps its own scene.
 - Moving a wall: another wall that crosses it and ends within 1.5 m counts as joined and comes along.
+- In the sharpest roof folds a smooth spot of up to 0.25 square metres may stay without tiles. The roof below it is whole.
 - Curves may be 1.5 cm off the drawn line, so that they need fewer points.
 - When a wall moves, a door or window that no longer fits slides to the nearest place with room.
 - Opening a file asks first if there is something on the board. A kept scene that cannot be read is put aside, not deleted.

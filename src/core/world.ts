@@ -154,7 +154,7 @@ export class World {
     for (const t of tiles) { this.mergeTile(t); tiles.delete(t); this.news.tiles.add(t); yield; }
     if (ground.size) {
       const near = (t: number) => this.gather((Math.floor(t / NT) + 0.5) * TILE - GRID_HALF, ((t % NT) + 0.5) * TILE - GRID_HALF, TILE * Math.SQRT1_2 + 0.5);
-      if (yield* this.rooms.update(ground, near)) this.todo.roofs = true;
+      if (yield* this.rooms.update(ground, near, this.doc.walls)) this.todo.roofs = true;
       ground.clear();
       for (const [t, rooms] of this.rooms.flipped) {
         this.todo.plants.add(t);

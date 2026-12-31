@@ -37,6 +37,33 @@ function simplify(p: Path): Path {
   return [...a, ...b.slice(1, -1)].map(([X, Y]) => ({ X, Y }));
 }
 
+/**
+ * Triangles with all corners on one level make flat shelves in a slope. Turn the diagonals between
+ * them around, so that they connect the lower outline (the first m points) with the upper ones.
+ */
+function mend(t: number[], f: number[], m: number) {
+  const level = (p: number) => p < m, side = (p: number, q: number, r: number) => (f[2 * q] - f[2 * p]) * (f[2 * r + 1] - f[2 * p + 1]) - (f[2 * q + 1] - f[2 * p + 1]) * (f[2 * r] - f[2 * p]);
+  for (let round = 0, again = true; again && round < 12; round++) {
+    again = false;
+    const at = new Map<number, number>();
+    for (let k = 0; k < t.length; k++) at.set(t[k] * 65536 + t[k - (k % 3) + ((k + 1) % 3)], k);
+    const touched = new Set<number>();
+    for (let k = 0; k < t.length; k++) {
+      const k0 = k - (k % 3), a = t[k], b = t[k0 + ((k + 1) % 3)], c = t[k0 + ((k + 2) % 3)];
+      if (level(a) !== level(b)) continue;
+      const o = at.get(b * 65536 + a);
+      if (o === undefined) continue;
+      const o0 = o - (o % 3), d = t[o0 + ((o + 2) % 3)];
+      if (level(c) === level(d) || touched.has(k0) || touched.has(o0)) continue;
+      // Only if the four corners really surround the new diagonal.
+      const p = side(c, d, a), q = side(c, d, b);
+      if (p * q >= 0 || Math.min(Math.abs(p), Math.abs(q)) < 1e-9) continue;
+      t[k0] = c; t[k0 + 1] = a; t[k0 + 2] = d; t[o0] = d; t[o0 + 1] = b; t[o0 + 2] = c;
+      touched.add(k0); touched.add(o0); again = true;
+    }
+  }
+}
+
 function* build(key: string, rim: Path): Generator<void, Roof> {
   const v: number[] = [], idx: number[] = [], tiles: number[] = [];
   const ring = (f: number[], y: number) => { const o = v.length / 3; for (let i = 0; i < f.length; i += 2) v.push(f[i], y, f[i + 1]); return o; };
@@ -45,6 +72,7 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     const o = ring(outer, yo), flat = outer.slice(), holes: number[] = [];
     for (const h of inner) { holes.push(flat.length / 2); flat.push(...h); ring(h, yi); }
     const t = earcut(flat, holes.length ? holes : undefined, 2);
+    if (inner.length) mend(t, flat, outer.length / 2);
     for (let k = 0; k < t.length; k += 3) {
       const [a, b, c] = [t[k], t[k + 1], t[k + 2]];
       const ccw = (flat[2 * b] - flat[2 * a]) * (flat[2 * c + 1] - flat[2 * a + 1]) - (flat[2 * b + 1] - flat[2 * a + 1]) * (flat[2 * c] - flat[2 * a]) > 0;
@@ -58,7 +86,7 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     for (let i = 0; i < n; i += 2) { const x = f[(i + 2) % n] - f[i], z = f[(i + 3) % n] - f[i + 1], l = len(x, z) || 1; dir.push(x / l, z / l, l); }
     const lose = (i: number) => {
       const p = ((i + n / 2 - 1) % (n / 2)) * 3, q = i * 3, cross = dir[p] * dir[q + 1] - dir[p + 1] * dir[q], dot = dir[p] * dir[q] + dir[p + 1] * dir[q + 1];
-      return run * Math.max(-2, Math.min(3, Math.tan(Math.atan2(cross, dot) / 2)));
+      return run * Math.max(-2.9, Math.min(3, Math.tan(Math.atan2(cross, dot) / 2)));
     };
     for (let i = 0; i < n / 2; i++) {
       const l = dir[i * 3 + 2], a = lose(i), b = lose((i + 1) % (n / 2));
@@ -68,9 +96,11 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     }
     return out;
   };
+  /** Where along a side a tile starts, and how far it leans over on its way up. At a valley tiles go straight up and disappear under the other slope. */
+  const place = ({ l, a, b }: Side, t: number) => { const u0 = Math.min(0, a) * (1 - t) + (l - Math.min(0, b)) * t; return { u0, du: a * (1 - t) + (l - b) * t - u0 }; };
   /** How far a tile at fraction t of a side can go up (1 = the whole row) before it meets the slope from the other side. */
   const climb = (f: number[], list: Side[], i: number, t: number, run: number, most: number): number => {
-    const s = list[i], u0 = s.l * t, du = s.a + (s.l - s.a - s.b) * t - u0;
+    const s = list[i], { u0, du } = place(s, t);
     const free = (r: number) => {
       const at = u0 + du * r, x = s.x + s.ux * at - s.uz * run * r, z = s.z + s.uz * at + s.ux * run * r, d = run * r - 0.02;
       if (d <= 0) return true;
@@ -107,18 +137,16 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
   const row = (f: number[], list: Side[], y: number, fullRun: number, fullRise: number, last: boolean, wide: boolean) => {
     list.forEach(({ x, z, ux, uz, l, a, b, part }, i) => {
       if (l < 0.05) return;
-      const run = fullRun * part, rise = fullRise * part, top = l - a - b, k = Math.max(1, Math.round(l / 0.36));
+      const run = fullRun * part, rise = fullRise * part, top = l - a - b, low = l - Math.min(0, a) - Math.min(0, b), k = Math.max(1, Math.round(low / 0.36));
       for (let q = 0; q < k; q++) {
-        const t = (q + 0.5) / k, u0 = l * t, du = a + top * t - u0;
-        // In very sharp corners a tile would be stretched into a spike.
-        if (Math.abs(du) > 1.7 * fullRun) continue;
+        const t = (q + 0.5) / k, { u0, du } = place(list[i], t);
         // Tiles start a little below the row and run up under the next one, unless the slope ends here.
-        const lo = -0.12, most = last || part < 1 ? 1 : 1.22, hi = wide ? most : climb(f, list, i, t, run, most);
+        const lo = -Math.max(0.12, Math.min(1, 0.06 / run)), most = last ? 1 + 0.035 / run : part < 1 ? 1 : 1.22, hi = wide ? most : climb(f, list, i, t, run, most);
         if (hi < 0.1) continue;
         const mid = (lo + hi) / 2, long = hi - lo, at = u0 + du * mid;
         tiles.push(
           x + ux * at - uz * run * mid, y + rise * mid, z + uz * at + ux * run * mid, ux, uz,
-          (ux * du - uz * run) * long, rise * long, (uz * du + ux * run) * long, (l * (1 - 0.45) + top * 0.45) / k,
+          (ux * du - uz * run) * long, rise * long, (uz * du + ux * run) * long, (low * (1 - 0.45) + top * 0.45) / k,
         );
       }
     });
@@ -144,6 +172,11 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       if (inner.length) step = step * low - 0.02;
     }
     if (!inner.length && (low >= 1.15 || top >= 1)) inner = cut(step, 0.002).map((q) => tidy(q, 0.03)).filter((q) => q.length > 2 && area(q) > 0.002);
+    if (inner.length > 1 && step > 0.15) {
+      // The outline splits in two on the way. A shorter row follows that more closely.
+      const t = cut(step / 2, 1e-5);
+      if (t.length) { step /= 2; inner = t; }
+    }
     if (!inner.length) {
       // This part ends within the next row: find the ridge.
       last = true;
@@ -157,7 +190,7 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     }
     const y = y0 + lift(d), y1 = y0 + lift(d + step);
     band(f, y, inner.map(fromPath), y1, true);
-    if (step > 0.05) row(f, sides(f, step), y, step, y1 - y, last, wide);
+    if (step > 0.015) row(f, sides(f, step), y, step, y1 - y, last, wide);
     for (const q of inner) if (last) band(fromPath(q), y1, [], 0, true); else todo.push({ p: q, d: d + step, k: k + 1 });
   }
   return { key, outline: base, surface: { v: new Float32Array(v), i: new Uint32Array(idx) }, tiles: new Float32Array(tiles) };

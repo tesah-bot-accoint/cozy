@@ -1,11 +1,12 @@
 // Finds the ground that walls enclose. A fine grid answers "is this spot indoors?" quickly and
 // tells which walls surround a room; the room's exact outline then comes from those walls.
 import type { Paths } from 'clipper-lib';
-import { area, buffer, fromPath, jtMiter, offset, ringAround, tidy, toPath } from './clip.ts';
+import { area, buffer, fromPath, jtMiter, offset, ringAround, SCALE, tidy, toPath } from './clip.ts';
 import { GRID_HALF, HALF, TILE } from './constants.ts';
 import { distSeg2, inRing, len } from './geom.ts';
 
 export interface SegLike { uid: number; /** Which wall, and which piece of it. */ w: number; i: number; ax: number; az: number; bx: number; bz: number }
+export interface Loop { readonly pts: readonly (readonly [number, number])[]; readonly closed: boolean }
 export interface Room { id: number; /** Inside plus the walls around it, flat ring. */ outline: number[]; /** Just the floor. */ floor: number[] }
 
 const N = 50, CELL = TILE / N;
@@ -13,7 +14,9 @@ export const NT = Math.ceil((GRID_HALF * 2) / TILE);
 /** Walls count as this much thicker here, so hairline slits do not keep a room open. */
 export const SEAL = HALF + 0.07;
 /** Floors smaller than this are pockets between walls, not rooms. */
-const MIN_CELLS = 5, MIN_AREA = 0.02;
+const MIN_CELLS = 2, MIN_AREA = 0.003;
+/** Loops whose area is more than this times their length are wide enough for the grid to see. */
+const BROAD = 0.4;
 /** Up to this many cells it is not worth searching far and wide for an outline that was not found nearby. */
 const POCKET = 20;
 
@@ -103,7 +106,7 @@ export class Rooms {
   }
 
   /** near(t) lists the segments that may touch tile t, in a stable order. Returns true if any room changed. */
-  *update(dirty: Set<number>, gather: (t: number) => SegLike[]): Generator<void, boolean> {
+  *update(dirty: Set<number>, gather: (t: number) => SegLike[], walls: readonly Loop[] = []): Generator<void, boolean> {
     if (!dirty.size) return false;
     // The walls that reach each tile, looked up once.
     this.beside.clear();
@@ -175,6 +178,8 @@ export class Rooms {
       for (const [t, l] of m) roomOf[this.base[t] + l] = room.id;
       lost.splice(i--, 1);
     }
+    // Loops too small or narrow for the grid.
+    for (const w of walls) for (const { at, room } of this.nooks(w)) if (!list.some((r) => inRing(r.outline, at[0], at[1]))) list.push(room);
     this.roomOf = roomOf;
     for (let t = 0; t < NT * NT; t++) {
       let now = '';
@@ -204,6 +209,35 @@ export class Rooms {
     around.sort(order);
     const at = this.spot(m);
     return this.look(around, at, seenWalls) ?? this.look([...all.values()].sort(order), at, seenWalls);
+  }
+
+  private small = new WeakMap<Loop, { at: [number, number]; room: Room }[]>();
+  /** What a narrow closed wall encloses all by itself. */
+  private nooks(w: Loop): { at: [number, number]; room: Room }[] {
+    let got = this.small.get(w);
+    if (got) return got;
+    this.small.set(w, (got = []));
+    const line = toPath(w.pts.flat());
+    let round = 0;
+    for (let i = 0; i < line.length; i++) { const p = line[i], q = line[(i + 1) % line.length]; round += len(q.X - p.X, q.Y - p.Y) / SCALE; }
+    if (!w.closed || Math.abs(area(line)) > BROAD * round) return got;
+    const R = HALF + 0.01, rings = buffer([[...line, line[0]]], R, 0.02);
+    for (const p of rings) {
+      if (area(p) > -MIN_AREA) continue;
+      const f = fromPath(p);
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, best = 0, at: [number, number] | null = null;
+      for (let i = 0; i < f.length; i += 2) { x0 = Math.min(x0, f[i]); x1 = Math.max(x1, f[i]); z0 = Math.min(z0, f[i + 1]); z1 = Math.max(z1, f[i + 1]); }
+      for (let i = 0; i < 60; i++) for (let j = 0; j < 60; j++) {
+        const x = x0 + ((x1 - x0) * (i + 0.5)) / 60, z = z0 + ((z1 - z0) * (j + 0.5)) / 60;
+        if (!inRing(f, x, z)) continue;
+        let d = Infinity;
+        for (let k = 0; k < f.length; k += 2) d = Math.min(d, distSeg2(x, z, f[k], f[k + 1], f[(k + 2) % f.length], f[(k + 3) % f.length]));
+        if (d > best) { best = d; at = [x, z]; }
+      }
+      const found = at && around(rings, at, R);
+      if (found) got.push({ at: at!, room: { id: this.nextId++, ...found } });
+    }
+    return got;
   }
 
   /** The grid areas right beside a segment and past its ends. */
@@ -256,11 +290,14 @@ function chain(segs: SegLike[]): Paths {
   return out;
 }
 
-function trace(segs: SegLike[], at: [number, number]): { outline: number[]; floor: number[] } | null {
-  const back = ringAround(buffer(chain(segs), SEAL, 0.02), -1, MIN_AREA, at[0], at[1]);
+const trace = (segs: SegLike[], at: [number, number]) => around(buffer(chain(segs), SEAL, 0.02), at, SEAL);
+
+/** The hole at this spot in walls of half thickness R. */
+function around(walls: Paths, at: [number, number], R: number): { outline: number[]; floor: number[] } | null {
+  const back = ringAround(walls, -1, MIN_AREA, at[0], at[1]);
   if (!back) return null;
   const hole = tidy(back.slice().reverse(), 0.003);
   // Out to the middle of the walls, corners as sharp as the walls make them; then to their far side.
-  const outline = offset(offset([hole], SEAL, jtMiter, 60), SEAL, jtMiter, 1.5).sort((a, b) => area(b) - area(a))[0];
+  const outline = offset(offset([hole], R, jtMiter, 60), SEAL, jtMiter, 1.5).sort((a, b) => area(b) - area(a))[0];
   return outline ? { outline: fromPath(outline), floor: fromPath(hole) } : null;
 }
