@@ -57,7 +57,8 @@ export class Storage {
     const there = this.read();
     if (there && there !== this.kept) { this.follow(there); clearTimeout(this.timer); text = pack(this.editor.history); }
     for (;;) {
-      try { localStorage.setItem(this.key, text); break; } catch {
+      try { localStorage.setItem(this.key, text); break; } catch (e) {
+        if ((e as DOMException).name === 'SecurityError') { this.editor.onNote('The browser does not allow keeping this scene. Use Save to put it in a file.'); return; }
         // Only a history that is itself too long is worth shortening. The scene and the way back to an empty board stay.
         if (text.length < 1e6 || !this.editor.history.shorten()) { this.editor.onNote('The browser has no room to keep this scene. Use Save to put it in a file.'); return; }
         this.editor.onNote('This scene has a very long history. Its oldest steps can no longer be undone.');

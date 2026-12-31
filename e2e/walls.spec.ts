@@ -84,3 +84,21 @@ test('the board comes back by itself after the graphics card was reset', async (
   }));
   expect(await drawn()).toBeGreaterThan(before * 0.9);
 });
+test('Erase lets go of a wall if the mouse is dragged off it', async ({ page }) => {
+  await open(page); await draw(page, [[-4, 0], [4, 0]]); await page.keyboard.press('e');
+  const [w, g, v] = [...await toScreen(page, [[0, 0.2]], 1), ...await toScreen(page, [[0, 6]]), ...await toScreen(page, [[1, 0.2]], 1)];
+  await page.mouse.move(...w); await page.mouse.down(); await page.mouse.move(...g, { steps: 5 }); await page.mouse.up();
+  expect(await walls(page)).toBe(1);
+  // A slip of the hand along the same wall is still a click on it.
+  await page.mouse.move(...w); await page.mouse.down(); await page.mouse.move(...v, { steps: 3 }); await page.mouse.up();
+  expect(await walls(page)).toBe(0);
+});
+test('shortcuts work with a keyboard that has no Latin letters', async ({ page }) => {
+  await open(page); await draw(page, [[-4, 0], [4, 0]]);
+  const press = (key: string, code: string, ctrlKey = false, shiftKey = false) => page.evaluate((o) => { dispatchEvent(new KeyboardEvent('keydown', { ...o, cancelable: true })); }, { key, code, ctrlKey, shiftKey });
+  await press('я', 'KeyZ', true); expect(await walls(page)).toBe(0);
+  await press('Я', 'KeyZ', true, true); expect(await walls(page)).toBe(1);
+  await press('ь', 'KeyM'); expect(await page.evaluate(() => window.cozy.editor.tool)).toBe('move');
+  // A Latin layout decides for itself which key is Z.
+  await press('y', 'KeyZ', true); expect(await walls(page)).toBe(1);
+});

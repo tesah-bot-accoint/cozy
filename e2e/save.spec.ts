@@ -161,3 +161,9 @@ test('an empty scene with another seed is remembered too', async ({ page }) => {
   await page.reload(); await loaded(page);
   expect(await seed()).toBe(9);
 });
+test('says so if the browser does not allow keeping a scene', async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('no', 'SecurityError'); } }); });
+  await open(page); await draw(page, [[-4, 0], [4, 0]]);
+  await expect(page.locator('#hint')).toContainText('does not allow');
+  expect(await walls(page)).toBe(1);
+});

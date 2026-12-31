@@ -189,7 +189,7 @@ export class Editor {
     const t = performance.now();
     this.g = null; this.pending = null;
     if (this.view.canvas.hasPointerCapture(e.pointerId)) this.view.canvas.releasePointerCapture(e.pointerId);
-    if (this.tool === 'erase') { if (g.hit) this.commit(removeWall(g.base, g.hit.wall)); }
+    if (this.tool === 'erase') { if (g.hit && (!g.moved || this.pick(e.clientX, e.clientY)?.wall === g.hit.wall)) this.commit(removeWall(g.base, g.hit.wall)); }
     else if (g.moved) this.commit(this.result(g), t);
     else if (this.tool === 'build' && g.hit && !this.behindRoof(g.x, g.y, g.hit)) this.click(g.hit);
   }
@@ -201,7 +201,8 @@ export class Editor {
   }
 
   private key(e: KeyboardEvent) {
-    const k = e.key.toLowerCase();
+    // Keyboards without Latin letters: go by where the key is.
+    const k = /^[^\0-\x7f]$/.test(e.key) && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
     if (e.ctrlKey || e.metaKey) {
       if (k === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); }
       if (k === 'y') { e.preventDefault(); this.redo(); }

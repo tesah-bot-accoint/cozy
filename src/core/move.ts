@@ -216,9 +216,9 @@ export function dragWall(doc: Doc, id: number, s: number, dx: number, dz: number
     // A triangle with one corner on another is no loop any more.
     if (o.closed && len(tidy[0][0] - tidy[tidy.length - 1][0], tidy[0][1] - tidy[tidy.length - 1][1]) <= 0.04) { ok = false; return o; }
     if (tidy.length < (o.closed ? 3 : 2) || pathLength(tidy, o.closed) < 0.4) { ok = false; return o; }
-    return { ...o, pts: tidy };
+    return tidy.length === o.pts.length && tidy.every((q, i) => q[0] === o.pts[i][0] && q[1] === o.pts[i][1]) ? o : { ...o, pts: tidy };
   });
-  if (!ok) return doc;
+  if (!ok || walls.every((q, i) => q === doc.walls[i])) return doc;
   // Windows and doors keep their place on the side they are in.
   const openings = doc.openings.map((o) => {
     const p = changed.get(o.wall), i = p ? doc.walls.findIndex((q) => q.id === o.wall) : -1;

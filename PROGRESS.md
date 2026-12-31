@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in reviews 15 to 20 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | DONE (nothing found in reviews 18 to 20) | 10 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | DONE (nothing found in reviews 12 to 20) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | DONE (nothing found in reviews 12 to 20) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | review 20 found two small problems, fixed, in review 21 | 4 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in reviews 15 to 21 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | DONE (nothing found in reviews 18 to 21) | 10 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | DONE (nothing found in reviews 12 to 21) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | DONE (nothing found in reviews 12 to 21) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | review 21 found one small problem, fixed, in review 22 | 5 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -169,11 +169,19 @@ Stones, roofs, windows and doors, plants: nothing found. Now in `tests/merge.tes
 - Known limit: three tabs changed within about 10 ms of each other can still lose a wall. The browser gives tabs no safe way to take turns with this kind of storage, and one person cannot do it.
 - Speed: see Open issue 2 and 6.
 
+### Whole-app review (twenty-first review)
+Stones, roofs, windows and doors, plants, reloading and files: nothing found. Now in `tests/app16.breaker.test.ts`, `e2e/walls.spec.ts` and `e2e/save.spec.ts`, seen to fail first:
+- A pull that moved nothing (a wall end already at the rim, say) still counted as a step and wiped out redo. Fixed.
+- Erase took a wall down even if the mouse was dragged off it before letting go. Fixed.
+- Ctrl+Z and the letter shortcuts did nothing on keyboards without Latin letters. Fixed.
+- With storage switched off, the message said there was no room. Fixed.
+- Two tabs changed within about 1 ms of each other can still lose a wall (2 of 11 tries by script, none of 55 from 10 ms on). Known limit, same cause as with three tabs.
+
 ## Test that seems wrong (left for you)
 `e2e/save.spec.ts`, "a wall being drawn in one window survives an edit that arrives from another": fails. I wrote it in round 19 with a wrong count. While the mouse is down it expects the wall being drawn to be counted already, but a wall only enters the scene when the mouse is released. So it can only pass if the app counts unfinished walls. By your rule I left it as it is. "a drag under way goes on when an edit arrives from another window" checks the same thing with the right count, and passes. If you agree, the first one can be deleted.
 
 ## Next
-Review 21 (mainly saving), fix what it finds, then the fresh-copy check twice in a row.
+Review 22, fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:
@@ -183,7 +191,7 @@ BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds 
 4. 200 overlapping circles: 20-65 ms for erasing, moving or drawing. 200 small round towers: 21-37 ms for a long wall or a big ring across them.
 The app spreads the work over frames in slices of about 5 ms. In cases 1 and 2 the longest single step measured is 4.5 ms; in case 3 one slice took up to 20 ms, which can drop a frame.
 On 200 heavily overlapping strokes one slice of a very large loop took up to 57 ms.
-5. The heaviest edits in the ordinary test villages (a circle 6 m wide drawn through 200 walls) take 13-15 ms at best, 16-20 ms when the test machine is slow. So `walls.perf`, `app3`, `app5` and `app10` can each miss the line by a little on a slow run. The time is spread over some thirty steps of less than 1 ms each.
+5. The heaviest edits in the ordinary test villages (a circle 6 m wide drawn through 200 walls) take 13-15 ms at best, 16-20 ms when the test machine is slow. So `walls.perf`, `app3`, `app5` and `app10` can each miss the line on a slow run. The one for tightly packed villages (`walls.perf`) mostly does: 16.4-17.1 ms in 5 of 6 runs in round 21, once 20.6, the same with the version before. The time is spread over some thirty steps of less than 1 ms each.
 6. A 20-second looping scribble kept inside 6 x 6 m (one wall of 356 m, some 366 tiny roofs) takes about 10 s of code time, a wall across it then about 4 s and one 7 m away about 1 s. One slice took up to 167 ms. The same scribble spread over 24 x 20 m takes 0.4 s, and walls near or far then 2-10 ms.
 Timings on the test machine vary by up to 2x from moment to moment, so other speed tests can fail there now and then.
 
