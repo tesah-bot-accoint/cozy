@@ -44,7 +44,8 @@ const list = (v: unknown): unknown[] => { if (v === undefined) return []; need(A
 
 function wall(v: any): Wall {
   need(v && whole(v.id, 1, 1e9) && typeof v.closed === 'boolean' && Array.isArray(v.pts) && v.pts.length >= (v.closed ? 3 : 2) && v.pts.length < 1e5);
-  const pts = v.pts.map((p: unknown): Pt => { need(Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && len(p[0], p[1]) <= WORLD_RADIUS + 0.01); return [p[0], p[1]]; });
+  const pts: Pt[] = v.pts.map((p: unknown): Pt => { need(Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && len(p[0], p[1]) <= WORLD_RADIUS + 0.01); return [p[0], p[1]]; });
+  for (let i = v.closed ? 0 : 1; i < pts.length; i++) { const a = pts[i], b = pts[(i || pts.length) - 1]; need(len(a[0] - b[0], a[1] - b[1]) > 1e-4); }
   return { id: v.id, pts, closed: v.closed };
 }
 function opening(v: any): OpeningRef {

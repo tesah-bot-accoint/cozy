@@ -20,7 +20,7 @@ export class Storage {
     try { text = localStorage.getItem(this.key); } catch { /* Storage is switched off: play on without. */ }
     if (!text) return;
     const h = unpack(text);
-    if (h) { this.kept = text; this.editor.load(h); return; }
+    if (h) try { this.editor.load(h); this.kept = text; return; } catch (e) { console.error(e); this.editor.reset(); }
     // Never throw away something that cannot be read: put it aside.
     try { localStorage.setItem(this.key + ':unreadable', text); } catch { /* No room. */ }
     this.editor.onNote('The scene from last time could not be read.');

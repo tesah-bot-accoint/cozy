@@ -1,5 +1,5 @@
 /** The document is the whole truth: a scene is a pure function of it. Docs are never mutated. */
-import { findRoom } from './openings.ts';
+import { findRoom, tooClose } from './openings.ts';
 
 export type Pt = [number, number];
 export interface Wall { readonly id: number; readonly pts: readonly Pt[]; readonly closed: boolean }
@@ -24,7 +24,10 @@ export function removeWall(doc: Doc, id: number): Doc {
 /** Cut a window or door as close to s as there is room. Returns the same doc if there is none. */
 export function addOpening(doc: Doc, wall: number, s: number, kind: OpeningKind): Doc {
   const o = findRoom(doc, wall, s, kind);
-  return o ? { ...doc, nextId: doc.nextId + 1, openings: [...doc.openings, o] } : doc;
+  if (!o) return doc;
+  // Whatever is still in its place must be bricked up, or there would have been no room. The new one replaces it.
+  const w = doc.walls.find((q) => q.id === wall)!, openings = doc.openings.filter((q) => q.wall !== wall || !tooClose(w, q, o));
+  return { ...doc, nextId: doc.nextId + 1, openings: [...openings, o] };
 }
 export function removeOpening(doc: Doc, id: number): Doc {
   return { ...doc, openings: doc.openings.filter((o) => o.id !== id) };

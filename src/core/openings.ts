@@ -16,6 +16,8 @@ export interface Opening {
   /** Centre in plan and direction along the wall. */
   x: number; z: number; tx: number; tz: number;
   width: number; y0: number; y1: number; c0: number; c1: number;
+  /** How far the wall's faces lie from the centre here. Nothing beyond that is cut. */
+  depth: number;
 }
 
 interface Track { at: number[]; total: number; x0: number; x1: number; z0: number; z1: number }
@@ -90,7 +92,13 @@ function fit(doc: Doc, w: Wall, s: number, kind: OpeningKind, id: number): Openi
   const cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2, bulge = -(m[0] - cx) * tz + (m[1] - cz) * tx;
   const x = cx - (tz * bulge) / 2, z = cz + (tx * bulge) / 2;
   const place = (at: number): [number, number] => { const [px, pz] = pointAt(w, at); return [(px - x) * tx + (pz - z) * tz, -(px - x) * tz + (pz - z) * tx]; };
-  for (let d = -half; d <= half + 1e-9; d += half / 5) if (Math.abs(place(s + d)[1]) > 0.13) return null;
+  let bend = 0;
+  for (let k = -5; k <= 5; k++) bend = Math.max(bend, Math.abs(place(s + (k * half) / 5)[1]));
+  // Corners between those samples count too.
+  const { at } = track(w);
+  for (let k = 0; k < at.length; k++) { const e = apart(w, at[k], s); if (e < half) bend = Math.max(bend, Math.abs(place(at[k])[1])); }
+  if (bend > 0.13) return null;
+  const depth = HALF + bend + 0.008;
   // Just beyond the edges the wall may bend away, but not back in front of the hole.
   const near = half + 0.7;
   for (let d = half; d < near; d += 0.1) for (const e of [d, -d]) {
@@ -98,7 +106,7 @@ function fit(doc: Doc, w: Wall, s: number, kind: OpeningKind, id: number): Openi
     const [u, v] = place(s + e);
     if (u * Math.sign(e) < half - 0.03 || (Math.abs(v) > 0.2 && u * Math.sign(e) < half + HALF + 0.03)) return null;
   }
-  const ax = x - tx * half, az = z - tz * half, bx = x + tx * half, bz = z + tz * half, R = 2 * HALF + 0.05;
+  const ax = x - tx * half, az = z - tz * half, bx = x + tx * half, bz = z + tz * half, R = depth + HALF + 0.005;
   for (const o of doc.walls) {
     const t = track(o);
     if (t.x0 > x + half + R || t.x1 < x - half - R || t.z0 > z + half + R || t.z1 < z - half - R) continue;
@@ -123,7 +131,7 @@ function fit(doc: Doc, w: Wall, s: number, kind: OpeningKind, id: number): Openi
       if (gap(ax, az, bx, bz, px, pz, qx, qz) < R) return null;
     }
   }
-  return { id, kind, wall: w.id, s, x, z, tx, tz, width, y0: COURSE_Y[c0], y1: COURSE_Y[c1], c0, c1 };
+  return { id, kind, wall: w.id, s, x, z, tx, tz, width, y0: COURSE_Y[c0], y1: COURSE_Y[c1], c0, c1, depth };
 }
 
 const apart = (w: Wall, a: number, b: number) => { const d = Math.abs(a - b), t = track(w).total; return w.closed ? Math.min(d, t - d) : d; };
@@ -131,16 +139,33 @@ const apart = (w: Wall, a: number, b: number) => { const d = Math.abs(a - b), t 
 /** All openings that have room right now. Others stay in the doc, bricked up, until there is room again. */
 export function openOpenings(doc: Doc): Opening[] {
   if (!doc.openings.length) return [];
+  // Only openings near a wall that came or went since last time are fitted again.
+  const now = new Set(doc.walls), changed: Track[] = [], fits = new Map<OpeningRef, Fit>();
+  for (const w of doc.walls) if (!memo.walls.has(w)) changed.push(track(w));
+  for (const w of memo.walls) if (!now.has(w)) changed.push(track(w));
+  const fitted = (r: OpeningRef, w: Wall): Opening | null => {
+    let f = memo.fits.get(r);
+    if (!f || f.wall !== w || changed.some((t) => t.x0 < f!.x + 1.3 && t.x1 > f!.x - 1.3 && t.z0 < f!.z + 1.3 && t.z1 > f!.z - 1.3)) {
+      const [x, z] = pointAt(w, r.s);
+      f = { wall: w, x, z, open: fit(doc, w, r.s, r.kind, r.id) };
+    }
+    fits.set(r, f);
+    return f.open;
+  };
   const walls = new Map(doc.walls.map((w) => [w.id, w])), out: Opening[] = [], on = new Map<number, Opening[]>();
   for (const r of doc.openings) {
     const w = walls.get(r.wall), mates = on.get(r.wall) ?? [];
-    if (!w || mates.some((o) => apart(w, o.s, r.s) < (o.width + SHAPES[r.kind].width) / 2 + PIER)) continue;
-    const o = fit(doc, w, r.s, r.kind, r.id);
-    if (!o) continue;
+    const o = w && fitted(r, w);
+    if (!o || mates.some((q) => tooClose(w, q, r))) continue;
     out.push(o); mates.push(o); on.set(r.wall, mates);
   }
+  memo.walls = now; memo.fits = fits;
   return out;
 }
+interface Fit { wall: Wall; x: number; z: number; open: Opening | null }
+const memo = { walls: new Set<Wall>(), fits: new Map<OpeningRef, Fit>() };
+/** Do two openings in this wall leave too little stone between them? */
+export const tooClose = (w: Wall, a: OpeningRef | Opening, b: OpeningRef | Opening) => apart(w, a.s, b.s) < (SHAPES[a.kind].width + SHAPES[b.kind].width) / 2 + PIER;
 
 /** The closest place to s on this wall where an opening fits, or null. */
 export function findRoom(doc: Doc, wall: number, s: number, kind: OpeningKind): OpeningRef | null {

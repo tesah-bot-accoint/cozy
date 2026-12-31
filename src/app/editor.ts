@@ -79,8 +79,11 @@ export class Editor {
   commit(doc: Doc, since?: number) { this.history.push(doc); this.show(this.doc, since); this.onChange(); }
   /** Take over a whole history, such as one from a save. */
   load(h: History) { this.cancel(); this.history = h; this.show(this.doc); this.onChange(); }
-  undo() { this.cancel(); this.show(this.history.undo()); this.onChange(); }
-  redo() { this.cancel(); this.show(this.history.redo()); this.onChange(); }
+  /** Start over with an empty board. */
+  reset() { this.pool = new WorldPool(); this.load(new History(emptyDoc(this.history.steps[0].seed))); }
+  /** While dragging, undo and redo only let go. */
+  undo() { if (this.busy) { this.cancel(); return; } this.show(this.history.undo()); this.onChange(); }
+  redo() { if (this.busy) { this.cancel(); return; } this.show(this.history.redo()); this.onChange(); }
   clear() { this.cancel(); if (this.doc.walls.length) this.commit({ ...this.doc, walls: [], openings: [] }); }
   setTool(t: Tool) { this.cancel(); this.tool = t; this.onChange(); }
 

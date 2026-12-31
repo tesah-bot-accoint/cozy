@@ -52,8 +52,12 @@ A new browser test of mine was wrong (it assumed ivy was still growing after the
 ### 5. Save and undo
 Round 1: a save holds every step as a difference. The browser keeps the scene by itself; Save and Open use files.
 
+### Whole-app review (third review)
+Found five problems, now in `app.breaker.test.ts` and `e2e/save.spec.ts`: undo or Escape in the middle of a drag could crash the engine and leave a stale scene (replaced stones were queued for building again); a door also cut the wall next door if that stood closer than 0.7 m; a save with a zero-length wall stopped the app from starting; with 280 openings some edits took over 16 ms; a bricked-up door could come back and push out a newer window.
+All fixed. Undo during a drag now only lets go of the drag. A new opening replaces a bricked-up one in the same place.
+
 ## Next
-Breaker review of the whole app, then fixes, then the fresh-copy check twice in a row.
+Whole-app review again until it finds nothing, then the fresh-copy check twice in a row.
 
 ## Open issue
 With 200 sections, walls of ordinary length take up to about 14 ms per edit. A single 50-90 m wall takes 40-80 ms in total, in slices under 16 ms. That total is over the 16 ms limit.

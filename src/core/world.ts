@@ -51,6 +51,8 @@ export class World {
   private roofer = new Roofs();
   private roofList: readonly Roof[] = [];
   private openList: readonly Opening[] = [];
+  /** Openings close enough to matter to the stones of each tile. */
+  private openAt = new Map<number, Opening[]>();
   private stamp = 0;
 
   /** The meadow of this seed, which of its plants are up, and the ivy leaves per tile. */
@@ -129,11 +131,17 @@ export class World {
     const had = new Map(this.openList.map((o) => [openingKey(o), o])), moved: Opening[] = [];
     this.openList = list.map((o) => { const k = openingKey(o), p = had.get(k); had.delete(k); if (!p) moved.push(o); return p ?? o; });
     moved.push(...had.values());
-    if (moved.length) this.news.openings = true;
+    if (moved.length) {
+      this.news.openings = true;
+      this.openAt.clear();
+      for (const o of this.openList) tilesNear(o.x, o.z, o.x, o.z, REACH + 1, (t) => { const q = this.openAt.get(t); if (q) q.push(o); else this.openAt.set(t, [o]); });
+    }
     for (const s of seedsOut) { this.tileSeeds.get(s.tile)?.delete(s); todo.low.delete(s); todo.high.delete(s); if (s.piece) todo.tiles.add(s.tile); }
     const toggled = this.settleSeeds(seedsIn, seedsOut);
     for (const s of toggled) if (!s.on) { todo.low.delete(s); todo.high.delete(s); todo.tiles.add(s.tile); }
     for (const s of this.dirtySeeds(segsChanged, toggled)) (s.c < LAYOUTS ? todo.low : todo.high).add(s);
+    // Replaced seeds count as changed above, but there is nothing left to build for them.
+    for (const s of seedsOut) { todo.low.delete(s); todo.high.delete(s); }
     for (const o of moved) for (let c = 0; c < NC; c++) this.nearSeeds(c, o.x, o.z, REACH + 1, (s) => { if (s.on) (c < LAYOUTS ? todo.low : todo.high).add(s); });
     for (const s of segsChanged) { Rooms.tilesOf(s, (t) => todo.ground.add(t)); this.wiltNear(s.ax, s.az, s.bx, s.bz, IVY_REACH); }
     for (const o of moved) { tilesNear(o.x, o.z, o.x, o.z, 2.2, (t) => todo.plants.add(t)); this.wiltNear(o.x, o.z, o.x, o.z, IVY_REACH + 0.35); }
@@ -378,7 +386,7 @@ export class World {
     const { cell, whole } = twin ?? this.carve(s);
     s.cell = cell; s.whole = whole;
     let parts = whole, lit = s.c === NC - 1 ? 1 : 0;
-    for (const o of this.openList) {
+    for (const o of this.openAt.get(s.tile) ?? []) {
       if (Math.abs(o.x - s.x) > REACH + 1 || Math.abs(o.z - s.z) > REACH + 1) continue;
       if (o.c0 === s.c + 1) lit |= 1;
       if (o.c1 === s.c) lit |= 2;
@@ -508,11 +516,11 @@ function tilesNear(ax: number, az: number, bx: number, bz: number, r: number, ad
 }
 
 const cutsKey = (cuts: Opening[]) => cuts.map((o) => `${o.s},${o.width}`).join();
-const openingKey = (o: Opening) => `${o.id},${o.kind},${o.x},${o.z},${o.tx},${o.tz}`;
+const openingKey = (o: Opening) => `${o.id},${o.kind},${o.x},${o.z},${o.tx},${o.tz},${o.depth}`;
 
 /** Take the opening out of these outlines. Cut faces are tagged 2: they are visible stone. */
 function cutOpening(parts: Part[], o: Opening): Part[] {
-  const e = o.width / 2, D = HALF + 0.2, out: Part[] = [];
+  const e = o.width / 2, D = o.depth, out: Part[] = [];
   for (const p of parts) {
     const rings: Ring[] = [p.outer, ...p.holes].map((q, i) => ({ p: q, t: p.tags[i] }));
     const beyond = (r: Ring[], side: number) => cutRegion(r, o.x + o.tx * e * side, o.z + o.tz * e * side, -o.tx * side, -o.tz * side, 2);

@@ -184,6 +184,7 @@ export function dragWall(doc: Doc, id: number, s: number, dx: number, dz: number
     if (!p) return o;
     const tidy: Pt[] = [];
     for (const q of p) { const l = tidy[tidy.length - 1]; if (!l || len(q[0] - l[0], q[1] - l[1]) > 0.04) tidy.push(q); }
+    if (o.closed) while (tidy.length > 3 && len(tidy[0][0] - tidy[tidy.length - 1][0], tidy[0][1] - tidy[tidy.length - 1][1]) <= 0.04) tidy.pop();
     if (tidy.length < (o.closed ? 3 : 2) || pathLength(tidy, o.closed) < 0.4) { ok = false; return o; }
     return { ...o, pts: tidy };
   });
