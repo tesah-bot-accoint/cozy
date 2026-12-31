@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | review 1 fixed, needs review 2 | 8 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | built, needs breaker review | 5 | `tests/roofs.test.ts`, `e2e/roofs.spec.ts` |
+| 1 | Walls | needs review 3 | 9 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | review 1 fixed, needs review 2 | 8 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
 | 3 | Windows and doors | built, needs breaker review | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | not started | 0 | |
-| 5 | Save and undo | not started | 0 | |
+| 4 | Plants | built, needs breaker review | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | built, needs breaker review | 1 | `tests/save.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -35,14 +35,28 @@ Round 1: rooms found on a 10 cm grid, outlines traced from the walls, roofs buil
 Rounds 2-3: step-by-step differed from all-at-once (a room looked at walls outside its tiles; a fallback was cached under the wrong key).
 Round 4: speed. Round 5: tiles poked over hips and ridges; each row now fits its trapezoid.
 
+Breaker review found six real problems, now in `roofs.breaker.test.ts`: some overlapping loops left a room bare; moving a wall that crosses its neighbours, or one that a tail or an annex leans on, opened the house; needle-sharp corners were not covered; tightly packed villages went over 16 ms; tiles spiked on dart shapes.
+Round 6: rooms that cannot be traced nearby are looked at again with more walls; outlines grow to the wall's centreline, then to its far side; the Move tool carries along walls that cross and stop soon after, and walls leaning on those.
+Round 7: speed. Buildings no longer share a roof just because eaves come close (the eaves meet halfway). Buildings of more than 6 rooms get one roof part per room. Unchanged shapes are reused.
+Round 8: tiles on a side that runs out part of the way up a row are shorter instead of stretched.
+
 ### 3. Windows and doors
 Round 1: openings cut out of finished stone outlines. Round 2: a spot was tested before rounding and stored after it, so it could be a hair too close to a crossing; now rounded first. Round 3: clicking, door and window models.
 
+### 4. Plants
+Round 1: fixed spots per seed, walls and doors only decide which are up; ivy climbs from roots along each wall. All engine tests passed at once, but edits went over 16 ms.
+Round 2: speed. Ivy is worked out again per plant, not per tile. Alternate courses share a layout (2 instead of 3); this first broke the walls because upper courses copied copies, caught by the tests. Tests now run as plain modules, as in a browser: the default test runner wraps calls between files, which made timings about 12% worse than in the app.
+Round 3: flowers were white and ivy invisible because three.js reused the grass shader for them. Each now has its own cache key.
+A new browser test of mine was wrong (it assumed ivy was still growing after the drawing ended). It now checks that ivy is there.
+
+### 5. Save and undo
+Round 1: a save holds every step as a difference. The browser keeps the scene by itself; Save and Open use files.
+
 ## Next
-Breaker review of walls and roofs is running, then one for windows and doors. Feature 4 is being built meanwhile.
+Breaker review of the whole app, then fixes, then the fresh-copy check twice in a row.
 
 ## Open issue
-With 200 sections, walls of ordinary length take up to about 15 ms per edit. A single 50-90 m wall takes 35-70 ms in total, in slices under 16 ms. That total is over the 16 ms limit.
+With 200 sections, walls of ordinary length take up to about 14 ms per edit. A single 50-90 m wall takes 40-80 ms in total, in slices under 16 ms. That total is over the 16 ms limit.
 
 ## Choices made
 - Name: Hearthdoodle. Look: a toy on a round felt board, rosy stone, plum and teal accents.
@@ -59,3 +73,6 @@ With 200 sections, walls of ordinary length take up to about 15 ms per edit. A s
 - In Build mode a click low on a wall cuts a door, higher up a window; clicking an opening removes it. If the exact spot has no room, the nearest one within 1.6 m is used.
 - An opening whose wall is crossed by a later wall is bricked up, and comes back when that wall goes.
 - Clicks on a roof never cut the wall hidden under it.
+- Same seed, same plants: grass and flowers never move, they only make way. `?seed=5` in the address picks another meadow; each seed keeps its own scene.
+- Moving a wall: another wall that crosses it and ends within 1.5 m counts as joined and comes along.
+- Opening a file asks first if there is something on the board. A kept scene that cannot be read is put aside, not deleted.

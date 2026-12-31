@@ -23,7 +23,7 @@ export class Editor {
   private pool = new WorldPool();
   private unfinished = false;
   private rehearsal: Generator<void> | null = warmUp();
-  readonly history: History;
+  history: History;
   tool: Tool = 'build';
   /** Milliseconds of code in the last edit, and the longest it held the page in one go. */
   lastEditMs = 0;
@@ -77,6 +77,8 @@ export class Editor {
   /** Finish everything now. */
   finish() { this.world.run(); this.unfinished = false; this.view.sync(this.world); }
   commit(doc: Doc, since?: number) { this.history.push(doc); this.show(this.doc, since); this.onChange(); }
+  /** Take over a whole history, such as one from a save. */
+  load(h: History) { this.cancel(); this.history = h; this.show(this.doc); this.onChange(); }
   undo() { this.cancel(); this.show(this.history.undo()); this.onChange(); }
   redo() { this.cancel(); this.show(this.history.redo()); this.onChange(); }
   clear() { this.cancel(); if (this.doc.walls.length) this.commit({ ...this.doc, walls: [], openings: [] }); }

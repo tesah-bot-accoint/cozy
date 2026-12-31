@@ -1,7 +1,9 @@
 import type { Page } from '@playwright/test';
 
 export type P = [number, number];
-export async function open(page: Page, query = '') {
+/** Plants appear fully grown unless `growing` is asked for: without a graphics card the animation makes everything slow. */
+export async function open(page: Page, query = '', growing = false) {
+  await page.emulateMedia({ reducedMotion: growing ? 'no-preference' : 'reduce' });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -22,7 +24,7 @@ export async function draw(page: Page, pts: P[], y = 0) {
 export const walls = (page: Page) => page.evaluate(() => window.cozy.editor.doc.walls.length);
 export const stones = (page: Page) => page.evaluate(() => { window.cozy.editor.finish(); return window.cozy.editor.world.stones().length; });
 /** Let everything settle and be drawn. */
-export const settle = (page: Page) => page.evaluate(() => { window.cozy.editor.finish(); return new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))); });
+export const settle = (page: Page) => page.evaluate(() => { window.cozy.editor.finish(); window.cozy.view.ripen(); return new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))); });
 export const circle = (cx: number, cz: number, r: number, n = 24): P[] =>
   Array.from({ length: n + 1 }, (_, i) => [cx + r * Math.cos((i / n) * 2 * Math.PI), cz + r * Math.sin((i / n) * 2 * Math.PI)]);
 /** Look at the scene from a given place. */

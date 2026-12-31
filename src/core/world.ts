@@ -11,6 +11,7 @@ import { emptyDoc, type Doc, type Wall } from './doc.ts';
 import { clipHalfPlane, cutRegion, distSeg2, inRing, len, ringArea, shortSort, uniteRegions, type Ring } from './geom.ts';
 import { hash } from './rng.ts';
 import { openOpenings, type Opening } from './openings.ts';
+import { climb, growGround, IVY_REACH, LEAF, meadow, roots, type Ground, type Meadow, type Plant, type Root } from './plants.ts';
 import { NT, Rooms } from './rooms.ts';
 import { Roofs, type Roof } from './roof.ts';
 import { beginPiece, emitStone, endPiece, mergePieces, stoneColor, type Piece, type Stone } from './stones.ts';
@@ -26,13 +27,13 @@ interface Seed {
 }
 /** One connected chunk of a cell after cutting it to the footprint. Shared between seeds, never mutated. */
 interface Part { outer: number[]; holes: number[][]; tags: number[][] }
-interface WallRT { wall: Wall; segs: Seg[]; seeds: Seed[][]; length: number; /** Openings the seeds were placed around. */ cuts: string }
+interface WallRT { wall: Wall; segs: Seg[]; seeds: Seed[][]; length: number; /** Openings the seeds were placed around. */ cuts: string; roots: Root[] }
 export interface TileMesh { v: Float32Array; i: Uint32Array }
 
 const NC = COURSES.length;
 /** Courses c and c + LAYOUTS place their joints alike; heights, colours and splits still differ. */
-const LAYOUTS = 3;
-const PHASE = [0.5, 0.17, -0.17];
+const LAYOUTS = 2;
+const PHASE = [0.5, 0];
 const BUCKET = 2, NB = (GRID_HALF * 2) / BUCKET;
 const bucket = (v: number) => Math.max(0, Math.min(NB - 1, Math.floor((v + GRID_HALF) / BUCKET)));
 export const tileOf = (x: number, z: number) => Math.floor((x + GRID_HALF) / TILE) * NT + Math.floor((z + GRID_HALF) / TILE);
@@ -52,6 +53,12 @@ export class World {
   private openList: readonly Opening[] = [];
   private stamp = 0;
 
+  /** The meadow of this seed, which of its plants are up, and the ivy leaves per tile. */
+  meadow: Meadow = meadow(0);
+  up = { grass: new Uint8Array(this.meadow.grass.x.length).fill(1), flowers: new Uint8Array(this.meadow.flowers.x.length).fill(1) };
+  readonly ivy = new Map<number, Float32Array>();
+  private tileRoots = new Map<number, Set<Root>>();
+
   // ---- queries -------------------------------------------------------------
   stones(): Stone[] {
     const out: Stone[] = [];
@@ -61,6 +68,13 @@ export class World {
 
   roofs(): readonly Roof[] { return this.roofList; }
   openings(): readonly Opening[] { return this.openList; }
+  plants(): Plant[] {
+    const out: Plant[] = [];
+    for (const [kind, f, up] of [['grass', this.meadow.grass, this.up.grass], ['flower', this.meadow.flowers, this.up.flowers]] as const)
+      for (let i = 0; i < up.length; i++) if (up[i]) out.push({ kind, x: f.x[i], y: 0, z: f.z[i], r: f.r });
+    for (const t of [...this.ivy.keys()].sort((a, b) => a - b)) { const v = this.ivy.get(t)!; for (let i = 0; i < v.length; i += LEAF) out.push({ kind: 'ivy', x: v[i], y: v[i + 1], z: v[i + 2], r: v[i + 5] }); }
+    return out;
+  }
 
   /** The wall whose centreline is closest to a point, if one is within r. `skip` ignores one wall. */
   nearestWall(x: number, z: number, r: number, skip = -1): { wall: Wall; s: number; d: number } | null {
@@ -74,11 +88,11 @@ export class World {
 
   // ---- update --------------------------------------------------------------
   /** Work still to do. It survives from one doc to the next, so an edit can be spread over frames. */
-  private todo = { low: new Set<Seed>(), high: new Set<Seed>(), tiles: new Set<number>(), ground: new Set<number>(), roofs: false };
+  private todo = { low: new Set<Seed>(), high: new Set<Seed>(), tiles: new Set<number>(), ground: new Set<number>(), roofs: false, plants: new Set<number>(), ivy: new Set<number>() };
   private job: Generator<void> | null = null;
   /** What changed since it was last asked: stone tiles to show again, and whether roofs did. */
-  private news = { tiles: new Set<number>(), roofs: false, openings: false };
-  takeNews() { const n = this.news; this.news = { tiles: new Set(), roofs: false, openings: false }; return n; }
+  private news = { tiles: new Set<number>(), roofs: false, openings: false, meadow: true, plants: new Set<number>(), ivy: new Set<number>() };
+  takeNews() { const n = this.news; this.news = { tiles: new Set(), roofs: false, openings: false, meadow: false, plants: new Set(), ivy: new Set() }; return n; }
 
   setDoc(doc: Doc) { this.begin(doc); this.run(); }
 
@@ -95,7 +109,12 @@ export class World {
   begin(doc: Doc) {
     this.job = null;
     const segsChanged: Seg[] = [], seedsIn: Seed[] = [], seedsOut: Seed[] = [], todo = this.todo;
-    if (doc.seed !== this.doc.seed) for (const w of [...this.walls.values()]) this.replaceWall(w, null, segsChanged, seedsIn, seedsOut);
+    if (doc.seed !== this.doc.seed) {
+      for (const w of [...this.walls.values()]) this.replaceWall(w, null, segsChanged, seedsIn, seedsOut);
+      this.meadow = meadow(doc.seed); this.news.meadow = true;
+      for (const k of ['grass', 'flowers'] as const) this.up[k] = new Uint8Array(this.meadow[k].x.length).fill(1);
+      for (let t = 0; t < NT * NT; t++) todo.plants.add(t);
+    }
     const next = new Set<number>();
     for (const w of doc.walls) next.add(w.id);
     for (const w of [...this.walls.values()]) if (!next.has(w.wall.id)) this.replaceWall(w, null, segsChanged, seedsIn, seedsOut);
@@ -116,7 +135,8 @@ export class World {
     for (const s of toggled) if (!s.on) { todo.low.delete(s); todo.high.delete(s); todo.tiles.add(s.tile); }
     for (const s of this.dirtySeeds(segsChanged, toggled)) (s.c < LAYOUTS ? todo.low : todo.high).add(s);
     for (const o of moved) for (let c = 0; c < NC; c++) this.nearSeeds(c, o.x, o.z, REACH + 1, (s) => { if (s.on) (c < LAYOUTS ? todo.low : todo.high).add(s); });
-    for (const s of segsChanged) Rooms.tilesOf(s, (t) => todo.ground.add(t));
+    for (const s of segsChanged) { Rooms.tilesOf(s, (t) => todo.ground.add(t)); this.wiltNear(s.ax, s.az, s.bx, s.bz, IVY_REACH); }
+    for (const o of moved) { tilesNear(o.x, o.z, o.x, o.z, 2.2, (t) => todo.plants.add(t)); this.wiltNear(o.x, o.z, o.x, o.z, IVY_REACH + 0.35); }
   }
 
   private *work(): Generator<void> {
@@ -128,11 +148,40 @@ export class World {
       const near = (t: number) => this.gather((Math.floor(t / NT) + 0.5) * TILE - GRID_HALF, ((t % NT) + 0.5) * TILE - GRID_HALF, TILE * Math.SQRT1_2 + 0.5);
       if (yield* this.rooms.update(ground, near)) this.todo.roofs = true;
       ground.clear();
+      for (const [t, rooms] of this.rooms.flipped) {
+        this.todo.plants.add(t);
+        const x = Math.floor(t / NT) * TILE - GRID_HALF, z = (t % NT) * TILE - GRID_HALF;
+        if (rooms) this.wiltNear(x, z, x + TILE, z + TILE, IVY_REACH, true);
+      }
+      this.rooms.flipped.clear();
     }
     if (this.todo.roofs) {
       this.roofList = yield* this.roofer.update(this.rooms.list);
       this.todo.roofs = false; this.news.roofs = true;
     }
+    const { plants, ivy } = this.todo;
+    const g: Ground = { doc: this.doc, openings: this.openList, enclosed: (x, z) => this.rooms.enclosed(x, z), near: (x, z, r) => this.gather(x, z, r) };
+    for (const t of plants) {
+      const a = growGround(g, this.meadow.grass, this.up.grass, t), b = growGround(g, this.meadow.flowers, this.up.flowers, t);
+      if (a || b) this.news.plants.add(t);
+      plants.delete(t); yield;
+    }
+    for (const t of ivy) {
+      const leaves: number[] = [];
+      // Sorted, so that the order walls were built in does not matter.
+      for (const r of [...(this.tileRoots.get(t) ?? [])].sort((a, b) => a.wall.id - b.wall.id || a.key - b.key)) leaves.push(...(r.leaves ??= climb(g, r)));
+      const old = this.ivy.get(t);
+      if (leaves.length) this.ivy.set(t, new Float32Array(leaves)); else this.ivy.delete(t);
+      if (leaves.length || old) this.news.ivy.add(t);
+      ivy.delete(t); yield;
+    }
+  }
+
+  /** Ivy rooted within r of this segment (or box) has to grow anew. */
+  private wiltNear(ax: number, az: number, bx: number, bz: number, r: number, box = false) {
+    tilesNear(ax, az, bx, bz, r, (t) => {
+      for (const q of this.tileRoots.get(t) ?? []) if (q.leaves && (box ? Math.max(ax - q.x, q.x - bx, az - q.z, q.z - bz) < r : distSeg2(q.x, q.z, ax, az, bx, bz) < r * r)) { q.leaves = null; this.todo.ivy.add(t); }
+    });
   }
 
   private mergeTile(t: number) {
@@ -160,6 +209,10 @@ export class World {
         if (q) { this.seedGrid[c][bucket(q.x) * NB + bucket(q.z)].push(q); seedsIn.push(q); }
       }
     }
+    if (old?.wall !== wall) {
+      for (const r of old?.roots ?? []) { this.tileRoots.get(r.tile)?.delete(r); this.todo.ivy.add(r.tile); }
+      for (const r of fresh?.roots ?? []) { let q = this.tileRoots.get(r.tile); if (!q) this.tileRoots.set(r.tile, (q = new Set())); q.add(r); this.todo.ivy.add(r.tile); }
+    } else if (old && fresh) fresh.roots = old.roots;
     if (fresh) this.walls.set(fresh.wall.id, fresh); else if (old) this.walls.delete(old.wall.id);
   }
 
@@ -216,7 +269,7 @@ export class World {
       spots.forEach((at, i) => put(at, i, straight.has(i)));
       seeds.push(row);
     }
-    return { wall, segs, seeds, length: s, cuts: cutsKey(cuts) };
+    return { wall, segs, seeds, length: s, cuts: cutsKey(cuts), roots: roots(this.doc.seed, wall) };
   }
 
   /**
@@ -321,7 +374,7 @@ export class World {
   // ---- one stone -----------------------------------------------------------
   /** Rebuild one seed's stones. Returns false if they came out exactly as they were. */
   private shape(s: Seed): boolean {
-    const twin = s.c >= LAYOUTS ? this.walls.get(s.w)!.seeds[s.c - LAYOUTS][s.i] : null;
+    const twin = s.c >= LAYOUTS ? this.walls.get(s.w)!.seeds[s.c % LAYOUTS][s.i] : null;
     const { cell, whole } = twin ?? this.carve(s);
     s.cell = cell; s.whole = whole;
     let parts = whole, lit = s.c === NC - 1 ? 1 : 0;
@@ -446,6 +499,12 @@ export class World {
     if (run.length) out.push(stripOutline(run));
     return out;
   }
+}
+
+/** Tiles within r of a box or segment. */
+function tilesNear(ax: number, az: number, bx: number, bz: number, r: number, add: (t: number) => void) {
+  const at = (v: number) => Math.max(0, Math.min(NT - 1, Math.floor((v + GRID_HALF) / TILE)));
+  for (let i = at(Math.min(ax, bx) - r); i <= at(Math.max(ax, bx) + r); i++) for (let j = at(Math.min(az, bz) - r); j <= at(Math.max(az, bz) + r); j++) add(i * NT + j);
 }
 
 const cutsKey = (cuts: Opening[]) => cuts.map((o) => `${o.s},${o.width}`).join();

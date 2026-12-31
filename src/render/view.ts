@@ -6,6 +6,7 @@ import { STRIDE } from '../core/stones.ts';
 import { WORLD_RADIUS } from '../core/constants.ts';
 import { stoneMaterial } from './materials.ts';
 import { OpeningLayer } from './openings.ts';
+import { growth, PlantLayer } from './plants.ts';
 import { RoofLayer } from './roofs.ts';
 
 /** The meshes of one World. Worlds waiting in the pool keep theirs, hidden. */
@@ -14,6 +15,7 @@ class Layer {
   readonly stones = new Map<number, THREE.Mesh>();
   readonly roofs = new RoofLayer(this.group);
   readonly openings = new OpeningLayer(this.group);
+  readonly plants = new PlantLayer(this.group);
 }
 
 const HAZE = new THREE.Color('#d8cfe0');
@@ -38,6 +40,7 @@ export class View {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+    growth.instant = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.scene.background = HAZE;
     this.scene.fog = new THREE.Fog(HAZE, 60, 170);
     this.scene.add(new THREE.HemisphereLight('#cfd4ff', '#8a9a72', 1.7));
@@ -108,6 +111,9 @@ export class View {
     for (const t of news.tiles) this.stoneTile(layer, t, world.meshes.get(t));
     if (news.roofs) layer.roofs.show(world.roofs());
     if (news.openings) layer.openings.show(world.openings());
+    if (news.meadow) layer.plants.meadow(world.meadow, world);
+    else for (const t of news.plants) layer.plants.ground(t, world);
+    for (const t of news.ivy) layer.plants.climb(t, world.ivy.get(t));
     this.redraw();
   }
 
@@ -127,7 +133,16 @@ export class View {
   redraw() { this.dirty = true; this.renderer.shadowMap.needsUpdate = true; }
 
   private slow = 0;
+  /** Is anything still coming up? */
+  get growing() { return growth.now.value < growth.until; }
+  /** Let everything that is still growing be fully grown. */
+  ripen() { growth.now.value = Math.max(growth.now.value, growth.until); this.dirty = true; }
+  private last = performance.now();
   private frame() {
+    // Long pauses between frames do not make plants jump.
+    const now = performance.now(), step = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    if (growth.now.value < growth.until) { growth.now.value += step; this.dirty = true; }
     if (!this.dirty) return;
     this.dirty = false;
     const t = performance.now();

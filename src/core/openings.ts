@@ -46,6 +46,28 @@ export function pointAt(w: Wall, s: number): [number, number] {
   return [ax + (bx - ax) * t, az + (bz - az) * t];
 }
 
+/** Walks along a wall: position and direction near the last place asked for, without searching again. */
+export class Cursor {
+  x = 0; z = 0; tx = 0; tz = 0;
+  private i = 0;
+  private t: Track;
+  private w: Wall;
+  constructor(w: Wall) { this.w = w; this.t = track(w); }
+  set(s: number): boolean {
+    const { at, total } = this.t, { pts, closed } = this.w, last = at.length - 2;
+    s = closed ? ((s % total) + total) % total : Math.max(0, Math.min(total, s));
+    let i = this.i;
+    while (i < last && at[i + 1] <= s) i++;
+    while (i > 0 && at[i] > s) i--;
+    this.i = i;
+    const a = pts[i], b = pts[(i + 1) % pts.length], l = at[i + 1] - at[i];
+    if (!l) return false;
+    this.tx = (b[0] - a[0]) / l; this.tz = (b[1] - a[1]) / l;
+    this.x = a[0] + this.tx * (s - at[i]); this.z = a[1] + this.tz * (s - at[i]);
+    return true;
+  }
+}
+
 /** Distance between two segments (they are never long and parallel by accident here, so ends and crossings suffice). */
 function gap(ax: number, az: number, bx: number, bz: number, cx: number, cz: number, dx: number, dz: number): number {
   const side = (px: number, pz: number, qx: number, qz: number, x: number, z: number) => (qx - px) * (z - pz) - (qz - pz) * (x - px);

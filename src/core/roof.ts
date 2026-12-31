@@ -1,11 +1,11 @@
 // A roof is a stack of ever smaller outlines. Each band between two outlines slopes up a little
 // and carries a row of tiles. That works for any shape: hips, valleys and cones appear by themselves.
 import earcut from 'earcut';
-import type { Path } from 'clipper-lib';
-import { area, boolean, ctUnion, fromPath, jtMiter, offset, SCALE, tidy, toPath } from './clip.ts';
+import type { Path, Paths } from 'clipper-lib';
+import { area, boolean, ctDifference, ctUnion, fromPath, inPath, jtMiter, offset, SCALE, tidy, toPath } from './clip.ts';
 import { WALL_HEIGHT } from './constants.ts';
 import type { Pt } from './doc.ts';
-import { len, rdp } from './geom.ts';
+import { distSeg2, len, rdp } from './geom.ts';
 import type { Room } from './rooms.ts';
 
 export interface Roof {
@@ -19,7 +19,7 @@ export interface Roof {
 export const TILE_FLOATS = 9;
 /** How far the eaves stand out, measured from the room outline (which already lies a little outside the wall). */
 const OVERHANG = 0.29;
-const ROW = 0.35;
+const ROW = 0.42;
 const FASCIA = 0.09;
 const PEAK = 5.2;
 /** Height above the eaves after going d metres in. Big roofs level off gently. */
@@ -33,7 +33,7 @@ function simplify(p: Path): Path {
   const r = [...pts.slice(s), ...pts.slice(0, s), pts[s]];
   let far = 0;
   for (let i = 1, d = 0; i < r.length; i++) { const e = len(r[i][0] - r[0][0], r[i][1] - r[0][1]); if (e > d) { d = e; far = i; } }
-  const e = 0.02 * SCALE, a = rdp(r.slice(0, far + 1), e), b = rdp(r.slice(far), e);
+  const e = 0.035 * SCALE, a = rdp(r.slice(0, far + 1), e), b = rdp(r.slice(far), e);
   return [...a, ...b.slice(1, -1)].map(([X, Y]) => ({ X, Y }));
 }
 
@@ -51,24 +51,28 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       if (ccw === up) idx.push(o + a, o + c, o + b); else idx.push(o + a, o + b, o + c);
     }
   };
-  const row = (f: number[], y: number, run: number, rise: number, last: boolean) => {
+  const row = (f: number[], y: number, fullRun: number, fullRise: number, last: boolean) => {
     const n = f.length, dir: number[] = [];
     for (let i = 0; i < n; i += 2) { const x = f[(i + 2) % n] - f[i], z = f[(i + 3) % n] - f[i + 1], l = len(x, z) || 1; dir.push(x / l, z / l, l); }
     // How much a side loses at a corner on its way up the slope: a hip takes some, a valley gives some.
     const lose = (i: number) => {
       const p = ((i + n / 2 - 1) % (n / 2)) * 3, q = i * 3, cross = dir[p] * dir[q + 1] - dir[p + 1] * dir[q], dot = dir[p] * dir[q] + dir[p + 1] * dir[q + 1];
-      return run * Math.max(-2, Math.min(3, Math.tan(Math.atan2(cross, dot) / 2)));
+      return fullRun * Math.max(-2, Math.min(3, Math.tan(Math.atan2(cross, dot) / 2)));
     };
     for (let i = 0; i < n / 2; i++) {
       const ux = dir[i * 3], uz = dir[i * 3 + 1], l = dir[i * 3 + 2];
       if (l < 0.05) continue;
       let a = lose(i), b = lose((i + 1) % (n / 2));
-      if (a + b > l) { const k = l / (a + b); a *= k; b *= k; }
-      const top = l - a - b, k = Math.max(1, Math.round(l / 0.32));
-      // Tiles start a little below the row and run up under the next one, unless this is the ridge.
-      const lo = -0.12, hi = last ? 1 : 1.3, mid = (lo + hi) / 2, long = hi - lo;
+      // A side that runs out before the next row ends in a point part of the way up.
+      const part = a + b > l ? l / (a + b) : 1, run = fullRun * part, rise = fullRise * part;
+      a *= part; b *= part;
+      const top = l - a - b, k = Math.max(1, Math.round(l / 0.36));
+      // Tiles start a little below the row and run up under the next one, unless they end here.
+      const lo = -0.12, hi = last || part < 1 ? 1 : 1.3, mid = (lo + hi) / 2, long = hi - lo;
       for (let q = 0; q < k; q++) {
         const t = (q + 0.5) / k, u0 = l * t, du = a + top * t - u0, at = u0 + du * mid;
+        // In very sharp corners a tile would be stretched into a spike.
+        if (Math.abs(du) > 1.7 * fullRun) continue;
         tiles.push(
           f[2 * i] + ux * at - uz * run * mid, y + rise * mid, f[2 * i + 1] + uz * at + ux * run * mid, ux, uz,
           (ux * du - uz * run) * long, rise * long, (uz * du + ux * run) * long, (l * (1 - 0.45) + top * 0.45) / k,
@@ -105,46 +109,95 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
   return { key, outline: base, surface: { v: new Float32Array(v), i: new Uint32Array(idx) }, tiles: new Float32Array(tiles) };
 }
 
-export class Roofs {
-  private rims = new Map<Room, { p: Path; x0: number; x1: number; z0: number; z1: number }>();
-  private groups = new Map<string, Roof[]>();
+interface Rim { p: Path; out: Path; eave: number; x0: number; x1: number; z0: number; z1: number }
+/** Buildings of up to this many rooms get one roof. In bigger ones every room has its own part, so that a change stays local. */
+const WHOLE = 6;
 
-  /** Rooms whose eaves would touch share one roof. */
+const before = (a: Path, b: Path) => {
+  if (a.length !== b.length) return a.length - b.length;
+  for (let i = 0; i < a.length; i++) { const d = a[i].X - b[i].X || a[i].Y - b[i].Y; if (d) return d; }
+  return 0;
+};
+/** Distance between two outlines in metres, 0 if they overlap. */
+function apart(a: Path, b: Path): number {
+  const inside = (p: Path, q: Path) => inPath(p, q[0].X / SCALE, q[0].Y / SCALE);
+  if (inside(a, b) || inside(b, a)) return 0;
+  let best = Infinity;
+  for (const [p, q] of [[a, b], [b, a]]) for (let i = 0; i < p.length; i++) {
+    const s = p[i], t = p[(i + 1) % p.length];
+    for (let j = 0; j < q.length; j++) {
+      const u = q[j], v = q[(j + 1) % q.length];
+      best = Math.min(best, distSeg2(u.X, u.Y, s.X, s.Y, t.X, t.Y));
+      const side = (m: typeof s, n: typeof s, o: typeof s) => (n.X - m.X) * (o.Y - m.Y) - (n.Y - m.Y) * (o.X - m.X);
+      if (side(s, t, u) * side(s, t, v) < 0 && side(u, v, s) * side(u, v, t) < 0) return 0;
+    }
+  }
+  return Math.sqrt(best) / SCALE;
+}
+
+export class Roofs {
+  private rims = new Map<Room, Rim>();
+  private gaps = new Map<string, number>();
+  private made = new Map<string, Roof[]>();
+  private shapes = new Map<string, Roof>();
+
   *update(rooms: Room[]): Generator<void, readonly Roof[]> {
-    const rims = new Map<Room, { p: Path; x0: number; x1: number; z0: number; z1: number }>();
+    const rims = new Map<Room, Rim>(), gaps = new Map<string, number>(), made = new Map<string, Roof[]>(), out: Roof[] = [];
     for (const r of rooms) {
       let e = this.rims.get(r);
       if (!e) {
-        const p = offset([toPath(r.outline)], OVERHANG, jtMiter, 2).sort((a, b) => area(b) - area(a))[0];
-        e = { p, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
-        for (const q of p) { e.x0 = Math.min(e.x0, q.X); e.x1 = Math.max(e.x1, q.X); e.z0 = Math.min(e.z0, q.Y); e.z1 = Math.max(e.z1, q.Y); }
+        e = { p: toPath(r.outline), out: [], eave: 0, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+        for (const q of e.p) { e.x0 = Math.min(e.x0, q.X); e.x1 = Math.max(e.x1, q.X); e.z0 = Math.min(e.z0, q.Y); e.z1 = Math.max(e.z1, q.Y); }
       }
       rims.set(r, e);
     }
     this.rims = rims;
+    // Rooms that share a wall belong to one building. Between buildings the eaves meet halfway.
     const list = [...rims], up = list.map((_, i) => i), root = (i: number): number => (up[i] === i ? i : (up[i] = root(up[i])));
+    const eave = list.map(() => OVERHANG), M = 2 * OVERHANG * SCALE, near: number[][] = list.map(() => []), pairs: [number, number, number][] = [];
     for (let i = 0; i < list.length; i++) for (let j = 0; j < i; j++) {
       const a = list[i][1], b = list[j][1];
-      if (a.x0 <= b.x1 && b.x0 <= a.x1 && a.z0 <= b.z1 && b.z0 <= a.z1) up[root(i)] = root(j);
+      if (a.x0 > b.x1 + M || b.x0 > a.x1 + M || a.z0 > b.z1 + M || b.z0 > a.z1 + M) continue;
+      const key = `${list[i][0].id},${list[j][0].id}`, g = this.gaps.get(key) ?? this.gaps.get(`${list[j][0].id},${list[i][0].id}`) ?? apart(a.p, b.p);
+      gaps.set(key, g); pairs.push([i, j, g]); near[i].push(j); near[j].push(i);
+      if (g < 0.02) up[root(i)] = root(j);
     }
-    const sets = new Map<number, number[]>();
-    list.forEach((_, i) => { const r = root(i); let s = sets.get(r); if (!s) sets.set(r, (s = [])); s.push(i); });
-    const groups = new Map<string, Roof[]>(), out: Roof[] = [];
-    for (const s of sets.values()) {
-      const key = s.map((i) => list[i][0].id).sort((a, b) => a - b).join('+');
-      let roofs = this.groups.get(key);
+    this.gaps = gaps;
+    for (const [i, j, g] of pairs) if (root(i) !== root(j)) { const e = Math.max(0.004, g / 2 - 0.004); eave[i] = Math.min(eave[i], e); eave[j] = Math.min(eave[j], e); }
+    list.forEach(([, e], i) => {
+      if (e.eave !== eave[i]) { e.eave = eave[i]; e.out = offset([e.p], eave[i], jtMiter, 2).sort((a, b) => area(b) - area(a))[0]; }
+    });
+    const name = (i: number) => `${list[i][0].id}@${eave[i]}`;
+    const make = function* (this: Roofs, key: string, shape: () => Paths): Generator<void> {
+      let roofs = this.made.get(key);
       if (!roofs) {
-        // A stable order, whatever order the rooms were found in.
-        const paths = s.map((i) => list[i][1].p).sort((a, b) => a.length - b.length || a[0].X - b[0].X || a[0].Y - b[0].Y);
-        const merged = paths.length > 1 ? boolean(ctUnion, paths, []) : paths;
         roofs = [];
         yield;
-        for (const p of merged) if (area(p) > 0) roofs.push(yield* build(`${key}#${roofs.length}`, simplify(p)));
-        this.groups.set(key, roofs);
+        for (const p of shape()) if (area(p) > 0.003) { const q = simplify(p); if (q.length < 3) continue;
+          // The rooms around may have changed without changing this shape.
+          const id = q.map((c) => `${c.X},${c.Y}`).join();
+          roofs.push(this.shapes.get(id) ?? (yield* build(id, q)));
+        }
+        this.made.set(key, roofs);
       }
-      groups.set(key, roofs); out.push(...roofs);
+      made.set(key, roofs); out.push(...roofs);
+    }.bind(this);
+    const sets = new Map<number, number[]>();
+    list.forEach((_, i) => { const r = root(i); let s = sets.get(r); if (!s) sets.set(r, (s = [])); s.push(i); });
+    for (const s of sets.values()) {
+      if (s.length <= WHOLE) {
+        // A stable order, whatever order the rooms were found in.
+        const paths = s.map((i) => list[i][1].out).sort(before);
+        yield* make(s.map(name).sort().join('+'), () => (paths.length > 1 ? boolean(ctUnion, paths, []) : paths));
+      } else for (const i of s) {
+        // Each spot belongs to the first room whose eaves reach it. A little overlap hides the seam.
+        const me = list[i][1], first = near[i].filter((j) => root(j) === root(i) && before(list[j][1].p, me.p) < 0);
+        yield* make(`${name(i)}<${first.map(name).sort().join()}`, () =>
+          first.length ? offset(boolean(ctDifference, [me.out], first.map((j) => list[j][1].out).sort(before)), 0.03, jtMiter, 2) : [me.out]);
+      }
     }
-    this.groups = groups;
+    this.made = made;
+    this.shapes = new Map(out.map((r) => [r.key, r]));
     return out;
   }
 }
