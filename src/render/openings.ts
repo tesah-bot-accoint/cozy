@@ -29,7 +29,7 @@ const DOORS = ['#3f7a72', '#b4604f', '#c08a3e', '#56689a'];
 function door(w: number, h: number, paint: string): Box[] {
   const list = frame(w, h, false), n = 5, iw = w - 2 * F, ih = h - F, light = new THREE.Color(paint).offsetHSL(0, 0, 0.035).getStyle();
   for (let i = 0; i < n; i++) list.push([-iw / 2 + (iw * (i + 0.5)) / n, ih / 2, 0, iw / n - 0.014, ih - 0.02, 0.08, i % 2 ? paint : light]);
-  list.push([0, ih / 2, 0, iw, ih - 0.03, 0.05, '#2f2b3a']);
+  list.push([0, ih / 2, 0, iw, ih, 0.05, '#2f2b3a']);
   for (const y of [0.28, 0.76]) list.push([0, ih * y, 0, iw - 0.04, 0.09, 0.12, '#4b3638']);
   for (const s of [-1, 1]) list.push([iw / 2 - 0.13, ih * 0.5, s * 0.075, 0.06, 0.06, 0.07, '#e8c06a']);
   return list;
@@ -57,12 +57,13 @@ export class OpeningLayer {
 }
 
 function make(o: Opening): THREE.Group {
-  const g = new THREE.Group(), w = o.width - 0.012, h = o.y1 - o.y0 - 0.012, paint = Math.floor(hash(o.id, 71) * DOORS.length);
+  // A little larger than the hole: the edge is hidden in the stone, and no light gets in beside it.
+  const g = new THREE.Group(), w = o.width + 0.02, h = o.y1 - o.y0 + 0.02, paint = Math.floor(hash(o.id, 71) * DOORS.length);
   const body = new THREE.Mesh(shared(o.kind + paint, () => boxes(o.kind === 'door' ? door(w, h, DOORS[paint]) : windowBars(w, h))), wood);
   g.add(body);
   if (o.kind === 'window') { const pane = new THREE.Mesh(shared('pane', () => new THREE.BoxGeometry(w - 2 * F, h - 2 * F, 0.03)), glass); pane.position.y = h / 2; g.add(pane); }
   body.castShadow = body.receiveShadow = true;
-  g.position.set(o.x, o.y0 + 0.004, o.z);
+  g.position.set(o.x, o.y0 - 0.01, o.z);
   g.rotation.y = Math.atan2(-o.tz, o.tx);
   return g;
 }

@@ -118,11 +118,64 @@ function shift(w: Wall, to: Pt[], s: number): Pt {
   }
 }
 
+/** Where an open wall crosses itself closest to one of its ends: the corner before that (seen from the end), the stretch it crosses, and how much wall sticks out beyond. */
+function ownCrossing(w: Wall, end: number): { inner: number; on: number; t: number; tail: number } | null {
+  const n = w.pts.length, step = end ? -1 : 1;
+  let past = 0;
+  for (let i = end; i + step >= 0 && i + step < n; i += step) {
+    const a = w.pts[i], b = w.pts[i + step], l = len(b[0] - a[0], b[1] - a[1]);
+    let best: { inner: number; on: number; t: number; tail: number } | null = null;
+    for (let j = i + 2 * step, between = 0; j + step >= 0 && j + step < n; j += step) {
+      const c = w.pts[j], d = w.pts[j + step], m = meet(a, b, c, d);
+      between += len(c[0] - w.pts[j - step][0], c[1] - w.pts[j - step][1]);
+      if (m && between > 0.6 && (!best || past + m[0] * l < best.tail)) best = { inner: i + step, on: Math.min(j, j + step), t: end ? 1 - m[1] : m[1], tail: past + m[0] * l };
+    }
+    if (best) return i === end || best.tail <= TAIL ? best : null;
+    past += l;
+    if (past > TAIL) break;
+  }
+  return null;
+}
+/** Keep an end that crosses the wall's own body across it, with as much sticking out as before. */
+function holdCrossing(w: Wall, pts: Pt[], end: number, { inner, on, t, tail }: { inner: number; on: number; t: number; tail: number }) {
+  const n = pts.length, step = end ? -1 : 1, near = inner - step, a = w.pts[on], b = w.pts[on + 1];
+  const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t, u = pts[on][0] + (pts[on + 1][0] - pts[on][0]) * t, v = pts[on][1] + (pts[on + 1][1] - pts[on][1]) * t;
+  // Straight on from the corner before it, if that still leads across the stretch.
+  if (near === end) {
+    const c = pts[inner], dx = pts[end][0] - c[0], dz = pts[end][1] - c[1], l = len(dx, dz) || 1, far: Pt = [c[0] + (dx / l) * 200, c[1] + (dz / l) * 200];
+    let best = Infinity, at = 0;
+    for (let j = 0; j < n - 1; j++) {
+      if (Math.abs(j - Math.min(end, inner)) < 2) continue;
+      // The stretch with the other end may have to grow as well, to meet this one: its turn comes.
+      let p = pts[j], q = pts[j + 1];
+      if (!end && j === n - 2 && j === on) q = [q[0] + (q[0] - p[0]) * 9, q[1] + (q[1] - p[1]) * 9];
+      if (end && !j && !on) p = [p[0] + (p[0] - q[0]) * 9, p[1] + (p[1] - q[1]) * 9];
+      const m = meet(c, far, p, q);
+      if (!m) continue;
+      const d = m[0] * 200, off = len(c[0] + (dx / l) * d - u, c[1] + (dz / l) * d - v);
+      if (off < best) { best = off; at = d; }
+    }
+    if (best < Infinity) {
+      // A long arm stays where it is as long as it reaches.
+      const to = tail > TAIL ? Math.max(l, at + 0.5) : at + tail;
+      if (Math.abs(to - l) > 5e-4) pts[end] = inside(c[0] + (dx / l) * to, c[1] + (dz / l) * to);
+      return;
+    }
+  }
+  if (tail > TAIL) return;
+  // The stretch no longer lies ahead: the whole tail moves over to the nearest place on it.
+  const e = near === end ? pts[end] : w.pts[end], q = nearestOnPath([pts[on], pts[on + 1]], false, near === end ? e[0] - w.pts[end][0] + x : u, near === end ? e[1] - w.pts[end][1] + z : v);
+  if (len(q.x - x, q.z - z) < 5e-4 && pts[end][0] === w.pts[end][0] && pts[end][1] === w.pts[end][1]) return;
+  for (let i = end; i !== inner; i += step) pts[i] = inside(w.pts[i][0] + q.x - x, w.pts[i][1] + q.z - z);
+}
+
 /** A loop with a tail: an end that leans on an earlier stretch of the same wall stays on it. */
 function holdOwnEnds(w: Wall, pts: Pt[]) {
   if (w.closed) return;
   const n = w.pts.length;
   for (const end of [0, n - 1]) {
+    const over = ownCrossing(w, end);
+    if (over && over.tail > JOINED) { holdCrossing(w, pts, end, over); continue; }
     let past = 0, best = LEAN, on = -1, t = 0;
     for (let i = end ? n - 2 : 0; i >= 0 && i < n - 1; i += end ? -1 : 1) {
       const a = w.pts[i], b = w.pts[i + 1], [x, z] = w.pts[end], dx = b[0] - a[0], dz = b[1] - a[1], l = dx * dx + dz * dz;

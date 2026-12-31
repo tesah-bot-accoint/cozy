@@ -59,3 +59,31 @@ test('a shaky click on a wall still cuts a door, a real drag from it still draws
   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 90, { steps: 8 }); await page.mouse.up();
   expect([await doors(), await walls(page)]).toEqual([0, 2]);
 });
+test('clicking the same spot near a corner again takes the door away that the first click made', async ({ page }) => {
+  await open(page); await draw(page, [[-3, -2], [3, -2], [3, 3], [-3, 3], [-3, -2]]);
+  const n = () => page.evaluate(() => window.cozy.editor.doc.openings.length);
+  for (const [x, y] of [[-2.75, 0.5], [2.8, 0.5], [2.75, 1.4], [0, 0.5]]) {
+    const [p] = await toScreen(page, [[x, 3.25]], y);
+    for (const want of [1, 0, 1, 0]) { await page.mouse.click(...p); expect([x, y, await n()]).toEqual([x, y, want]); }
+  }
+  // A second door further along is still a second door.
+  const [a, b] = await toScreen(page, [[-1.6, 3.25], [1.6, 3.25]], 0.5);
+  await page.mouse.click(...a); await page.mouse.click(...b); expect(await n()).toBe(2);
+});
+test('frames fill their holes, so no light gets in beside them', async ({ page }) => {
+  await open(page); await draw(page, [[-4, 0], [4, 0]]);
+  const [a, b] = await toScreen(page, [[-2, 0.25]], 0.5).then(async (q) => [q[0], (await toScreen(page, [[2, 0.25]], 1.4))[0]]);
+  await page.mouse.click(...a); await page.mouse.click(...b); await settle(page);
+  const holes = await page.evaluate(() => {
+    const { editor, view } = window.cozy, out: number[][] = [];
+    for (const o of editor.world.openings()) view.scene.traverse((g) => {
+      const m = g as unknown as { isMesh?: boolean; geometry: { computeBoundingBox(): void; boundingBox: { min: { x: number; y: number }; max: { x: number; y: number } } } };
+      if (!m.isMesh || !g.parent || Math.hypot(g.parent.position.x - o.x, g.parent.position.z - o.z) > 1e-6 || g !== g.parent.children[0]) return;
+      m.geometry.computeBoundingBox(); const q = m.geometry.boundingBox;
+      out.push([q.max.x - q.min.x - o.width, g.parent.position.y + q.max.y - o.y1, o.y0 - g.parent.position.y - q.min.y]);
+    });
+    return out;
+  });
+  expect(holes).toHaveLength(2);
+  for (const h of holes) for (const more of h) expect(more).toBeGreaterThanOrEqual(0);
+});
