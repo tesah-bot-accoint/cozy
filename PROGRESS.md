@@ -196,7 +196,7 @@ Windows and doors, plants, saving and undo: nothing found. Now in `tests/app18.b
 Stones, roofs, openings, plants, saving and undo: nothing found (2,267 random scenes, 1,500 sloppy loops, 60 mouse sessions). Now in `e2e/openings.spec.ts`, seen to fail first:
 - A click on a wall that slipped by 6-16 pixels did nothing and said nothing. In Build mode a press on a wall now counts as a click up to 18 pixels. Fixed.
 - Speed: moving walls in tightly connected boards, see Open issue 3 (200 walls of 6 m that cross every 3 m: 11 of 24 moves over 16 ms, up to 39 ms).
-- The main speed test ("with 200 wall sections every edit takes under 16 ms") missed by 0.1-3 ms in 11 of 16 runs, taken in turns with the versions of reviews 17, 21, 22 and 23: all the same, so the machine was slow and no change did it. But it shows how little room there is.
+- The main speed test ("with 200 wall sections every edit takes under 16 ms") missed by 0.1-3 ms in 12 of 16 runs, taken in turns with the versions of reviews 17, 21, 22 and 23: all the same, so the machine was slow and no change did it. But it shows how little room there is.
 - The roof fix of round 22 now needs one pass instead of two: the worst bump in 600 shaky houses went from 6 to 3 cm.
 
 ## Test that seems wrong (left for you)
