@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in reviews 15 to 22 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | review 22 found blades sticking out of uneven roofs, fixed, in review 23 | 11 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | DONE (nothing found in reviews 12 to 22) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | DONE (nothing found in reviews 12 to 22) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | DONE (nothing found in review 22) | 5 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); review 23 found a slit beside a stroke's end, fixed, in review 24 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | review 23 found specks of light, fixed, in review 24 | 12 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | DONE (nothing found in reviews 12 to 23) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | DONE (nothing found in reviews 12 to 23) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | DONE (nothing found in reviews 22 and 23; minus zero fixed) | 5 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -183,17 +183,26 @@ Stones, windows and doors, plants, saving and undo: nothing found. Now in `tests
 - Why it was missed for so long: the older height test allows 25 cm and used mostly straight walls, and my screenshots showed straight or round houses.
 - Speed: a long wall or big ring across 100 round houses with cross walls takes 22-105 ms in total, never over 15 ms in one go. See Open issue.
 
+### Whole-app review (twenty-third review)
+Windows and doors, plants, saving and undo: nothing found. Now in `tests/app18.breaker.test.ts` and `e2e/roofs.spec.ts`, seen to fail first:
+- A loop whose end missed its start by 0.6-0.64 m got a roof but kept a slit of 10-14 cm in its wall (4 of 1,000 very sloppy loops). The search for rooms took that for shut, but the stroke did not join. Ends now join up to 0.66 m. Fixed.
+- Specks of sunlight on the wall under the eaves: the sheet under the tiles threw no shadow from its back. Fixed. My first test for it passed without the fix (it looked at a plain square house, which does not leak); it stays, and a second one uses the reviewer's sloppy house.
+- Found on the way, because the new snapping changed the random scenes: rounding could leave a "minus zero" in a wall, which a save turns into zero. Nothing to see, but not identical. Fixed where numbers are rounded.
+- Not fixed, known limit: bare patches of a few tenths of a metre in tight valleys of complicated roofs. The roof below them is whole.
+- Not fixed, known limit: two different walls that pass each other 10-14 cm apart still count as shut (1 found in some 1,500 scenes).
+- Speed: moving a long wall that many cross, see Open issue 3.
+
 ## Test that seems wrong (left for you)
 `e2e/save.spec.ts`, "a wall being drawn in one window survives an edit that arrives from another": fails. I wrote it in round 19 with a wrong count. While the mouse is down it expects the wall being drawn to be counted already, but a wall only enters the scene when the mouse is released. So it can only pass if the app counts unfinished walls. By your rule I left it as it is. "a drag under way goes on when an edit arrives from another window" checks the same thing with the right count, and passes. If you agree, the first one can be deleted.
 
 ## Next
-Review 23, fix what it finds, then the fresh-copy check twice in a row.
+Review 24, fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:
 1. Small edits among 200 loose, tangled walls: 9 to 23 of 60 tried take 16-37 ms. With 6 m walls spread over the whole board 3 to 7 of 60 do, up to 37 ms. A ring 5 m wide or a 5 m line there: 29-37 ms. They change one room of 90-290 m2 with 60-100 corners, whose outline and roof are then made anew. The time is spread over many stages, so no single fix is left; it would take a roof that is updated piece by piece.
 2. Very large single edits, from roughly 20 m of round wall or 30 m of straight wall drawn in one go: 30-66 ms in total.
-3. Moving a wall that many others are joined to: about 28 ms in a grid of streets (180 ms before the pull faded out), up to 140 ms among 200 walls tangled in 24 x 24 m.
+3. Moving a wall that many others are joined to: about 28 ms in a grid of streets (180 ms before the pull faded out), up to 95 ms for an outer wall of 11 x 11 long walls 3 m apart (29 ms with 6 x 6), up to 140 ms among 200 walls tangled in 24 x 24 m.
 4. 200 overlapping circles: 20-65 ms for erasing, moving or drawing. 200 small round towers: 21-37 ms for a long wall or a big ring across them.
 The app spreads the work over frames in slices of about 5 ms. In cases 1 and 2 the longest single step measured is 4.5 ms; in case 3 one slice took up to 20 ms, which can drop a frame.
 On 200 heavily overlapping strokes one slice of a very large loop took up to 57 ms.
@@ -206,7 +215,7 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 - "Average stone" in the 5% rule = average stone height, the smallest dimension, so the strictest reading.
 - Wall ends and outer corners are round. That is what guarantees nothing pokes out where walls meet at odd angles.
 - All walls share the same height and course heights, so crossings always line up.
-- Stroke ends snap to walls within 0.6 m; a stroke that returns to its start closes into a loop.
+- Stroke ends snap to walls within 0.66 m; a stroke that returns to its start closes into a loop.
 - The board has a 38 m radius; drawing outside is clamped to its edge.
 - Left mouse draws, right mouse turns the camera.
 - Speed tests take the best of 3 to 15 runs per edit, so they judge our code and not a busy machine.

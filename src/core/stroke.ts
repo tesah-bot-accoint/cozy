@@ -4,7 +4,8 @@ import type { Doc, Pt } from './doc.ts';
 import { distSeg2, nearestOnPath, pathLength, rdp } from './geom.ts';
 import { WORLD_RADIUS } from './constants.ts';
 
-export const SNAP = 0.6;
+/** Two ends this close join. More than what the search for rooms takes for shut (0.64), so no roof stands on a wall with a slit. */
+export const SNAP = 0.66;
 const STEP = 0.12;
 const MIN_LENGTH = 0.4;
 /** Curves may be this far off: too little to see, and fewer points make every edit faster. */
@@ -129,7 +130,8 @@ function findLoop(p: Pt[]): Pt[] | null {
   return loop;
 }
 
-const round = (v: number) => Math.round(v * 1000) / 1000;
+/** To the millimetre. The + 0 turns minus zero, which a save cannot keep, into zero. */
+const round = (v: number) => Math.round(v * 1000) / 1000 + 0;
 
 export function strokeToPath(raw: readonly Pt[], doc: Doc): { pts: Pt[]; closed: boolean } | null {
   let p: Pt[] = [];

@@ -176,7 +176,7 @@ export function findRoom(doc: Doc, wall: number, s: number, kind: OpeningKind, i
   const mates = openOpenings(doc).filter((o) => o.wall === wall), { width } = SHAPES[kind];
   for (let d = 0; d <= 1.6; d += 0.05) for (const at of d ? [s + d, s - d] : [s]) {
     // Round first: what is checked must be exactly what is stored.
-    const total = track(w).total, e = Math.round((w.closed ? ((at % total) + total) % total : at) * 1000) / 1000;
+    const total = track(w).total, e = Math.round((w.closed ? ((at % total) + total) % total : at) * 1000) / 1000 + 0;
     if (mates.some((o) => apart(w, o.s, e) < (o.width + width) / 2 + PIER - 1e-6)) continue;
     const o = fit(doc, w, e, kind, id);
     if (o) return { id, wall, s: e, kind };

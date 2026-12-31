@@ -10,7 +10,8 @@ const JOINED = 0.06;
 const LEAN = 2 * HALF + 0.14;
 const GRAB_CORNER = 0.5;
 
-const round = (v: number) => Math.round(v * 1000) / 1000;
+/** To the millimetre. The + 0 turns minus zero, which a save cannot keep, into zero. */
+const round = (v: number) => Math.round(v * 1000) / 1000 + 0;
 function inside(x: number, z: number): Pt {
   const r = len(x, z), k = r > WORLD_RADIUS ? WORLD_RADIUS / r : 1;
   return [round(x * k), round(z * k)];
@@ -233,7 +234,7 @@ export function dragWall(doc: Doc, id: number, s: number, dx: number, dz: number
     }
     const t = l ? Math.max(0, Math.min(1, (o.s - at) / l)) : 0, a = p[k], b = p[(k + 1) % n];
     const q = nearestOnPath(walls[i].pts, old.closed, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
-    return Math.abs(q.s - o.s) < 5e-4 ? o : { ...o, s: Math.round(q.s * 1000) / 1000 };
+    return Math.abs(q.s - o.s) < 5e-4 ? o : { ...o, s: round(q.s) };
   });
   let next: Doc = { ...doc, walls, openings };
   // One that no longer fits where it was moves over to the nearest place that does.

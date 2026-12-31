@@ -17,7 +17,7 @@ function tileGeometry(): THREE.BufferGeometry {
 const COLORS = ['#575584', '#625f92', '#6d6799', '#4f5c86', '#75678f', '#50708a'].map((c) => new THREE.Color(c));
 const TILE = tileGeometry();
 const tileMat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
-const baseMat = new THREE.MeshStandardMaterial({ color: '#4a4670', roughness: 0.9, flatShading: true });
+const baseMat = new THREE.MeshStandardMaterial({ color: '#4a4670', roughness: 0.9, flatShading: true, shadowSide: THREE.DoubleSide });
 
 export class RoofLayer {
   private shown = new Map<Roof, THREE.Group>();
