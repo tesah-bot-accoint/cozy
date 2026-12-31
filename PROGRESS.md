@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); other findings of review 14 fixed, in review 15 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | fourteenth review fixed, in review 15 | 8 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | nothing found in reviews 12 to 14, in review 15 | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | nothing found in reviews 12 to 14, in review 15 | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | fourteenth review fixed, in review 15 | 1 | `tests/save.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in review 15 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | fifteenth review fixed, in review 16 | 8 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | DONE (nothing found in reviews 12 to 15) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | DONE (nothing found in reviews 12 to 15) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | DONE (nothing found in review 15) | 1 | `tests/save.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -124,8 +124,14 @@ Windows and doors, plants: nothing found. Now in `app12.breaker.test.ts` (scenes
 - A loop with only a 3 cm crack of floor inside had no roof. Fixed.
 - `circles drawn anywhere in a village` takes 13-15.5 ms here and went over 16 ms in 1 of 4 runs. Compared in turns with the version before, the speed is the same.
 
+### Whole-app review (fifteenth review)
+Stones, windows and doors, plants, saving and undo: nothing found. Now in `app13.breaker.test.ts`:
+- A wall 0.36-0.6 m beside a house's outer wall left that outer wall without roof, and so did narrow arms of an L. Roofs grow outward from the floor, and between walls that close there is none. Now such strips are looked for (walls counted as mere lines) and get a roof if they touch a room, or if they have any floor at all. That also gives a roof to loops with less than 2 cm of floor. Fixed.
+- Pinholes of about 2 cm2 between the parts of roofs over more than six rooms: the parts overlapped by 3 cm, but outlines are simplified by up to 3.5 cm. Now 6 cm. Fixed.
+- Speed on packed boards: see Open issue.
+
 ## Next
-Review 15, fix what it finds, then the fresh-copy check twice in a row.
+Review 16, fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:
@@ -134,6 +140,7 @@ BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds 
 3. Moving a wall that many others are joined to: about 28 ms in a grid of streets (180 ms before the pull faded out), up to 140 ms among 200 walls tangled in 24 x 24 m.
 4. 200 overlapping circles: 20-65 ms for erasing, moving or drawing.
 The app spreads the work over frames in slices of about 5 ms. In cases 1 and 2 the longest single step measured is 4.5 ms; in case 3 one slice took up to 20 ms, which can drop a frame.
+5. The heaviest edits in the ordinary test villages (a circle 6 m wide drawn through 200 walls) take 13-15 ms at best, 16-20 ms when the test machine is slow. So `walls.perf`, `app3`, `app5` and `app10` can each miss the line by a little on a slow run. The time is spread over some thirty steps of less than 1 ms each.
 Timings on the test machine vary by up to 2x from moment to moment, so other speed tests can fail there now and then.
 
 ## Choices made
@@ -154,7 +161,7 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 - Same seed, same plants: grass and flowers never move, they only make way. `?seed=5` in the address picks another meadow; each seed keeps its own scene.
 - Moving a wall: another wall that crosses it and ends within 1.5 m counts as joined and comes along.
 - In the sharpest roof folds a smooth spot of up to 0.25 square metres may stay without tiles (tested on 500 random L- and T-shapes). The roof below it is whole.
-- A floor less than 2 cm wide counts as solid wall and gets no roof.
+- A loop whose walls touch all along, with no floor at all, is a thick wall and gets no roof.
 - Known limit: where a stub of wall cuts off a tiny pocket inside a pointed corner, up to 0.07 m2 of wall top beside it can stay without roof (1 of about 1,100 random scenes).
 - Curves may be 1.5 cm off the drawn line, so that they need fewer points.
 - When a wall moves, a door or window that no longer fits slides to the nearest place with room.

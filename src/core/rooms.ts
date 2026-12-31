@@ -22,6 +22,11 @@ const BROAD = 0.4;
 /** A way that is just wide enough may pass beside the middles of its cells, by up to half their diagonal. */
 const LOOSE = SEAL - 0.0708;
 
+/** For ground between walls so close together that no floor is left, walls count as hardly more than lines. */
+const LINE = 0.03;
+/** Walls closer together than this may leave no floor between them. */
+const PAIR = 2 * SEAL + 0.02;
+
 /** A room the grid itself cannot see, and some spots all over it. */
 interface Nook { spots: [number, number][]; room: Room }
 /** What was seen around a spot. */
@@ -29,7 +34,7 @@ interface Scan {
   /** The free ground there and the holes in it. */ rings: number[][]; box: Box;
   /** The walls in view, and whether they close that ground in. */ segs: SegLike[]; shut: boolean; /** Just the walls around that ground. */ walls: SegLike[];
   /** The rooms in view, and a spot in the open that can be reached. While these stay, so does the rest. */ by: string; /** What can be seen of those rooms' outlines. */ sides: string; out: [number, number] | null;
-  room?: Room | null;
+  room?: Room | null; /** Whether there is any floor in it. */ floor?: boolean; at: [number, number];
 }
 /** The least distance from a ring to a segment, 0 if they cross. */
 function apart(f: number[], s: SegLike): number {
@@ -44,12 +49,36 @@ function apart(f: number[], s: SegLike): number {
   }
   return Math.sqrt(d);
 }
+/** Spots right beside walls that have another wall close by on that side, for the tile at x0, z0. */
+function slim(segs: SegLike[], x0: number, z0: number): number[] {
+  const out: number[] = [];
+  for (const s of segs) {
+    const l = len(s.bx - s.ax, s.bz - s.az), dx = (s.bx - s.ax) / l, dz = (s.bz - s.az) / l, k = Math.max(1, Math.round(l / 0.3));
+    const x1 = Math.min(s.ax, s.bx) - PAIR, x2 = Math.max(s.ax, s.bx) + PAIR, z1 = Math.min(s.az, s.bz) - PAIR, z2 = Math.max(s.az, s.bz) + PAIR;
+    for (const o of segs) {
+      if (o === s || o.ax < x1 && o.bx < x1 || o.ax > x2 && o.bx > x2 || o.az < z1 && o.bz < z1 || o.az > z2 && o.bz > z2) continue;
+      // The other wall as seen from this one: along it, and to its side.
+      const a = (o.ax - s.ax) * dx + (o.az - s.az) * dz, b = (o.bx - s.ax) * dx + (o.bz - s.az) * dz, u = (o.az - s.az) * dx - (o.ax - s.ax) * dz, v = (o.bz - s.az) * dx - (o.bx - s.ax) * dz;
+      if (Math.max(a, b) <= 0 || Math.min(a, b) >= l || Math.min(u, v) > PAIR || Math.max(u, v) < -PAIR || Math.abs(b - a) < Math.abs(v - u) * 0.5) continue;
+      for (let q = 0; q < k; q++) {
+        const at = ((q + 0.5) * l) / k, f = (at - a) / (b - a);
+        if (f < 0 || f > 1) continue;
+        const d = u + (v - u) * f, g = Math.abs(d), x = s.ax + dx * at, z = s.az + dz * at, w = Math.sign(d) * (LINE + 0.01);
+        // Each pair once: in the tile that has the middle between them.
+        if (g < 2 * LINE + 0.1 || g > PAIR || Math.floor((x - (dz * d) / 2 - x0) / TILE) || Math.floor((z + (dx * d) / 2 - z0) / TILE)) continue;
+        out.push(x - dz * w, z + dx * w);
+      }
+    }
+  }
+  return out;
+}
 /** The same ring, starting from its first corner in reading order, wherever it was found. */
 function first(f: number[]): number[] {
   let k = 0;
   for (let i = 2; i < f.length; i += 2) if (f[i] < f[k] || f[i] === f[k] && f[i + 1] < f[k + 1]) k = i;
   return [...f.slice(k), ...f.slice(0, k)];
 }
+const meets = (a: Box, b: Box, far: number) => a.x0 - far <= b.x1 && b.x0 - far <= a.x1 && a.z0 - far <= b.z1 && b.z0 - far <= a.z1;
 /** Does this wall come within that distance of a box (going by a larger box)? */
 function hits(b: Box, s: SegLike, far: number): boolean {
   const x0 = b.x0 - far, x1 = b.x1 + far, z0 = b.z0 - far, z1 = b.z1 + far, dx = s.bx - s.ax, dz = s.bz - s.az;
@@ -69,7 +98,7 @@ interface Cut { outline: number[]; snug: () => number[] }
 interface Known { rooms: Room[]; walls: Set<number> }
 /** Spots in other areas that can be reached from one, though the grid shows no way, and the places that depends on. */
 interface Ways { views: Map<string, number[][]>; boxes: Box[]; to: [number, number][] }
-interface Raster { /** Spots between walls too close together for the grid, x and z by turns. */ tight?: number[]; label: Uint16Array; n: number; /** Cells per label. */ size: number[]; /** 1 where a way might still pass, though the grid shows none. */ loose?: Uint8Array; /** Those at the border of the tile, and the others by which label they are beside. */ edge?: number[]; rims?: number[][]; /** Per label, a name that stays while its cells do, and the box around them in cells. */ names?: string[]; spans?: [number, number, number, number][]; /** Per label, how deep its deepest cell lies and which one that is. */ deep?: [number, number][] }
+interface Raster { /** Spots between walls too close together for the grid, x and z by turns. */ tight?: number[]; /** Spots beside walls that have another one close by. */ slim?: number[]; label: Uint16Array; n: number; /** Cells per label. */ size: number[]; /** 1 where a way might still pass, though the grid shows none. */ loose?: Uint8Array; /** Those at the border of the tile, and the others by which label they are beside. */ edge?: number[]; rims?: number[][]; /** Per label, a name that stays while its cells do, and the box around them in cells. */ names?: string[]; spans?: [number, number, number, number][]; /** Per label, how deep its deepest cell lies and which one that is. */ deep?: [number, number][] }
 /** Per label a cell well inside it: halfway along both its row and its column, where the shorter of the two is longest. */
 function deepest({ label, n }: Raster): [number, number][] {
   const best = Array.from({ length: n }, (): [number, number] => [-1, 0]);
@@ -201,7 +230,7 @@ export class Rooms {
         if (segs.every((s) => distSeg2(X, Z, s.ax, s.az, s.bx, s.bz) > (THIN + 0.002) ** 2)) { tight.push(X, Z); break; }
       }
     }
-    return { label, n, size, tight, loose, edge, rims, names, spans };
+    return { label, n, size, slim: slim(segs, x0 - CELL / 2, z0 - CELL / 2), tight, loose, edge, rims, names, spans };
   }
 
   /** near(t) lists the segments that may touch tile t, in a stable order. Returns true if any room changed. */
@@ -286,7 +315,11 @@ export class Rooms {
     const boxes = list.map((r) => boxOf(r.outline));
     const add = (n: Nook) => { if (!list.includes(n.room) && n.spots.some(([x, z]) => !list.some((r, k) => inBox(boxes[k], x, z) && inRing(r.outline, x, z)))) { list.push(n.room); boxes.push(boxOf(n.room.outline)); } };
     for (const w of walls) for (const n of this.nooks(w)) add(n);
-    list.push(...(yield* this.gaps(near, list, roomOf, changed, new Map())));
+    const scans = new Map<string, Scan>();
+    list.push(...(yield* this.gaps(near, list, roomOf, changed, scans)));
+    list.push(...(yield* this.strips(near, list, roomOf, changed, scans)));
+    // Remembered only now: an update can be dropped half way.
+    this.scans = scans;
     // Cells that the grid cuts off in the tip of an open wedge are outdoors after all.
     for (let t = 0; t < NT * NT; t++) for (let l = 0; l < this.raster[t].n; l++) if (roomOf[this.base[t] + l] < 0) {
       const [x, z] = this.spot([[t, l]]);
@@ -406,7 +439,7 @@ export class Rooms {
     }
     const see = function* (R: number): Generator<void, [Scan, boolean]> {
       const x0 = x - R, x1 = x + R, z0 = z - R, z1 = z + R, segs = view(R), by = beside(R);
-      const now: Scan = { rings: [], box: boxOf([]), segs, shut: false, walls: [], by: `${R}|${by.map((r) => r.id).join()}`, sides: sidesIn(by, R), out: null };
+      const now: Scan = { at: [x, z], rings: [], box: boxOf([]), segs, shut: false, walls: [], by: `${R}|${by.map((r) => r.id).join()}`, sides: sidesIn(by, R), out: null };
       // What is left of the square around the spot.
       const look = (walls: SegLike[]) => {
         const solid = boolean(ctUnion, buffer(chain(walls), thick, 0.02), by.map((r) => toPath(r.outline)));
@@ -466,8 +499,36 @@ export class Rooms {
         if (s.room) out.push(s.room);
       }
     }
-    // Remembered only now: an update can be dropped half way.
-    this.scans = scans;
+    return out;
+  }
+
+  /** Ground between walls so close together that there is no floor, but which belongs to a house: its outer wall beside another one, or a very narrow arm. */
+  private *strips(near: (t: number) => SegLike[], rooms: Room[], roofOf: Int32Array, changed: SegLike[], scans: Map<string, Scan>): Generator<void, Room[]> {
+    const found: Scan[] = [], boxes = rooms.map((r) => boxOf(r.outline));
+    for (let t = 0; t < NT * NT; t++) {
+      const spots = this.raster[t].slim;
+      if (!spots?.length) continue;
+      const X = Math.floor(t / NT) * TILE - GRID_HALF, Z = (t % NT) * TILE - GRID_HALF, tile = { x0: X, x1: X + TILE, z0: Z, z1: Z + TILE }, here = rooms.map((_, k) => k).filter((k) => meets(boxes[k], tile, PAIR));
+      for (let i = 0; i < spots.length; i += 2) {
+        const x = spots[i], z = spots[i + 1];
+        if (here.some((k) => inBox(boxes[k], x, z) && inRing(rooms[k].outline, x, z)) || found.some((s) => inScan(s, x, z))) continue;
+        const s = yield* this.scan([x, z], LINE, rooms, boxes, near, changed, roofOf, scans);
+        if (s.rings.length) found.push(s);
+      }
+    }
+    // Those that touch a room, those that touch these, and so on.
+    const touch = (f: number[], g: number[], far: number) => { for (let i = 0; i < g.length; i += 2) { const j = (i + 2) % g.length; if (apart(f, { ax: g[i], az: g[i + 1], bx: g[j], bz: g[j + 1] } as SegLike) < far) return true; } return false; };
+    let left = found.filter((s) => s.shut), next = left.filter((s) => (s.floor ??= buffer(chain(s.walls), HALF, 0.01).some((p) => area(p) < -MIN_AREA && inScan(s, p[0].X / SCALE, p[0].Y / SCALE))) || rooms.some((r, k) => meets(boxes[k], s.box, 0.02) && touch(s.rings[0], r.outline, 0.02)));
+    const out: Room[] = [];
+    while (next.length) {
+      const now = next;
+      for (const s of now) {
+        if (s.room === undefined) { const got = around(chain(s.walls), [toPath(s.rings[0]).reverse()], [s.at[0], s.at[1]], LINE, 0); s.room = got ? { id: this.nextId++, ...trimmed(got) } : null; }
+        if (s.room) out.push(s.room);
+      }
+      left = left.filter((s) => !now.includes(s));
+      next = left.filter((s) => now.some((o) => meets(o.box, s.box, 0.1) && touch(s.rings[0], o.rings[0], 0.1)));
+    }
     return out;
   }
 

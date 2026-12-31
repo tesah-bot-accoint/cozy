@@ -370,7 +370,7 @@ export class Roofs {
         yield* make(`${name(i)}<${first.map(name).sort().join()}`, () => {
           if (!first.length) return [me.out];
           // but nowhere past the eaves, or a narrow way into a yard would close again.
-          const others = first.map((j) => list[j][1].out).sort(before), part = boolean(ctDifference, [me.out], others), grown = offset(part, 0.03, jtMiter, 2);
+          const others = first.map((j) => list[j][1].out).sort(before), part = boolean(ctDifference, [me.out], others), grown = offset(part, 0.06, jtMiter, 2);
           const holes = (p: Paths) => p.filter((q) => area(q) < -YARD).length;
           return holes(grown) > holes(part) ? boolean(ctIntersection, grown, [me.out, ...others]) : grown;
         });
