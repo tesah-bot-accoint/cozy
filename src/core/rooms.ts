@@ -5,7 +5,7 @@ import { area, buffer, fromPath, jtMiter, offset, ringAround, tidy, toPath } fro
 import { GRID_HALF, HALF, TILE } from './constants.ts';
 import { distSeg2, inRing, len } from './geom.ts';
 
-export interface SegLike { uid: number; ax: number; az: number; bx: number; bz: number }
+export interface SegLike { uid: number; /** Which wall, and which piece of it. */ w: number; i: number; ax: number; az: number; bx: number; bz: number }
 export interface Room { id: number; /** Inside plus the walls around it, flat ring. */ outline: number[]; /** Just the floor. */ floor: number[] }
 
 const N = 50, CELL = TILE / N;
@@ -18,27 +18,19 @@ const MIN_CELLS = 5, MIN_AREA = 0.02;
 const POCKET = 20;
 
 interface Raster { label: Uint16Array; n: number; /** Cells per label. */ size: number[]; /** Per label, how deep its deepest cell lies and which one that is. */ deep?: [number, number][] }
-const DEPTH = new Int32Array(N * N);
+/** Per label a cell well inside it: halfway along both its row and its column, where the shorter of the two is longest. */
 function deepest({ label, n }: Raster): [number, number][] {
-  // Distance to the nearest wall cell, in steps (straight 5, diagonal 7), swept there and back.
-  const D = DEPTH, best = Array.from({ length: n }, (): [number, number] => [-1, 0]);
-  for (let k = 0; k < N * N; k++) {
-    if (!label[k]) { D[k] = 0; continue; }
-    const j = k % N;
-    let d = 9999;
-    if (j) d = Math.min(d, D[k - 1] + 5);
-    if (k >= N) { d = Math.min(d, D[k - N] + 5); if (j) d = Math.min(d, D[k - N - 1] + 7); if (j < N - 1) d = Math.min(d, D[k - N + 1] + 7); }
-    D[k] = d;
-  }
-  for (let k = N * N - 1; k >= 0; k--) {
-    if (!label[k]) continue;
-    const j = k % N;
-    let d = D[k];
-    if (j < N - 1) d = Math.min(d, D[k + 1] + 5);
-    if (k < N * (N - 1)) { d = Math.min(d, D[k + N] + 5); if (j) d = Math.min(d, D[k + N - 1] + 7); if (j < N - 1) d = Math.min(d, D[k + N + 1] + 7); }
-    D[k] = d;
-    const b = best[label[k] - 1];
-    if (d >= b[0]) { b[0] = d; b[1] = k; }
+  const best = Array.from({ length: n }, (): [number, number] => [-1, 0]);
+  for (let i = 0; i < N; i++) for (let j = 0; j < N;) {
+    const l = label[i * N + j], j0 = j;
+    while (j < N && label[i * N + j] === l) j++;
+    if (!l || j - j0 <= best[l - 1][0]) continue;
+    const m = (j0 + j - 1) >> 1;
+    let a = i, b = i;
+    while (a > 0 && label[(a - 1) * N + m] === l) a--;
+    while (b < N - 1 && label[(b + 1) * N + m] === l) b++;
+    const d = Math.min(j - j0, b - a + 1);
+    if (d > best[l - 1][0]) best[l - 1] = [d, ((a + b) >> 1) * N + m];
   }
   return best;
 }
@@ -52,6 +44,8 @@ export class Rooms {
   private roomOf: Int32Array = new Int32Array(NT * NT + 1);
   private byMembers = new Map<string, Room | null>();
   private byWalls = new Map<string, Room[]>();
+  /** Per segment, the grid areas beside it. Only good during one update. */
+  private beside = new Map<number, number[]>();
   private nextId = 1;
   list: Room[] = [];
 
@@ -109,8 +103,19 @@ export class Rooms {
   }
 
   /** near(t) lists the segments that may touch tile t, in a stable order. Returns true if any room changed. */
-  *update(dirty: Set<number>, near: (t: number) => SegLike[]): Generator<void, boolean> {
+  *update(dirty: Set<number>, gather: (t: number) => SegLike[]): Generator<void, boolean> {
     if (!dirty.size) return false;
+    // The walls that reach each tile, looked up once.
+    this.beside.clear();
+    const known = new Map<number, SegLike[]>();
+    const near = (t: number) => {
+      let q = known.get(t);
+      if (!q) {
+        const x = Math.floor(t / NT) * TILE - GRID_HALF, z = (t % NT) * TILE - GRID_HALF, M = SEAL + 0.15;
+        known.set(t, (q = gather(t).filter((s) => Math.max(s.ax, s.bx) + M >= x && Math.min(s.ax, s.bx) - M <= x + TILE && Math.max(s.az, s.bz) + M >= z && Math.min(s.az, s.bz) - M <= z + TILE)));
+      }
+      return q;
+    };
     for (const t of dirty) { this.raster[t] = this.draw(t, near(t)); yield; }
     // Join labels across tile borders.
     let total = 0;
@@ -186,20 +191,31 @@ export class Rooms {
 
   private measure(m: [number, number][], near: (t: number) => SegLike[], seenWalls: Map<string, Room[]>): Room | null {
     const mine = new Set(m.map(([t, l]) => this.base[t] + l)), all = new Map<number, SegLike>();
-    for (const t of new Set(m.map((q) => q[0]))) for (const s of near(t)) Rooms.tilesOf(s, (q) => { if (q === t) all.set(s.uid, s); }); // only walls whose changes would send us back here
+    for (const t of new Set(m.map((q) => q[0]))) for (const s of near(t)) all.set(s.uid, s); // only walls whose changes would send us back here
     const around: SegLike[] = [];
     for (const s of all.values()) {
-      const dx = s.bx - s.ax, dz = s.bz - s.az, l = len(dx, dz), k = Math.max(1, Math.ceil(l / 0.3));
-      let hit = false;
-      for (let i = 0; i <= k && !hit; i++) for (const o of [SEAL + 0.1, -SEAL - 0.1]) {
-        const x = s.ax + (dx * i) / k - (dz / l) * o, z = s.az + (dz * i) / k + (dx / l) * o;
-        if (mine.has(this.node(x, z))) { hit = true; break; }
-      }
-      if (hit) around.push(s);
+      let by = this.beside.get(s.uid);
+      if (!by) this.beside.set(s.uid, (by = this.areasBeside(s)));
+      if (by.some((n) => mine.has(n))) around.push(s);
     }
+    // The grid cannot see into sharp nooks, but the walls there carry on from those it does see.
+    const got = new Set(around.map((s) => s.w * 65536 + s.i));
+    for (const s of all.values()) { const k = s.w * 65536 + s.i; if (!got.has(k) && (got.has(k - 1) || got.has(k + 1) || got.has(k - 2) || got.has(k + 2))) around.push(s); }
     around.sort(order);
     const at = this.spot(m);
     return this.look(around, at, seenWalls) ?? this.look([...all.values()].sort(order), at, seenWalls);
+  }
+
+  /** The grid areas right beside a segment and past its ends. */
+  private areasBeside(s: SegLike): number[] {
+    const dx = s.bx - s.ax, dz = s.bz - s.az, l = len(dx, dz), k = Math.max(1, Math.ceil(l / 0.3)), out: number[] = [], D = SEAL + 0.1;
+    const put = (x: number, z: number) => { const n = this.node(x, z); if (n >= 0 && !out.includes(n)) out.push(n); };
+    for (let i = 0; i <= k; i++) {
+      const x = s.ax + (dx * i) / k, z = s.az + (dz * i) / k;
+      put(x - (dz / l) * D, z + (dx / l) * D); put(x + (dz / l) * D, z - (dx / l) * D);
+    }
+    put(s.ax - (dx / l) * D, s.az - (dz / l) * D); put(s.bx + (dx / l) * D, s.bz + (dz / l) * D);
+    return out;
   }
 
   /** The room around this spot, going by these walls only. */

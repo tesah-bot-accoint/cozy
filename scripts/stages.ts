@@ -1,6 +1,6 @@
 // node scripts/stages.ts : time per stage of the heaviest edits, then where that time is spent.
 import { Session } from 'node:inspector';
-import { addWall, emptyDoc, type Doc } from '../src/core/doc.ts';
+import { addOpening, addWall, emptyDoc, type Doc } from '../src/core/doc.ts';
 import { strokeToPath } from '../src/core/stroke.ts';
 import { World } from '../src/core/world.ts';
 import { warmUp } from '../src/core/warmup.ts';
@@ -13,7 +13,9 @@ let terrace = emptyDoc(4), dense = emptyDoc(4);
 for (let i = 0; i < 10; i++) for (let j = 0; j < 5; j++) { const x = -25 + i * 5, z = -11.25 + j * 4.5; for (const s of [line(x, z, x + 4, z), line(x + 4, z, x + 4, z + 3.5), line(x + 4, z + 3.5, x, z + 3.5), line(x, z + 3.5, x, z)]) dense = add(dense, s); }
 for (let i = 0; i <= 10; i++) for (let j = 0; j < 10; j++) for (const s of [line(-15 + i * 3, -15 + j * 3, -15 + i * 3, -12 + j * 3), line(-15 + j * 3, -15 + i * 3, -12 + j * 3, -15 + i * 3)]) if (terrace.walls.length < 200) terrace = add(terrace, s);
 const rnd = mulberry(3), wild = Array.from({ length: 5 }, () => scribble(rnd, 40, 60));
-const jobs: [string, Doc, P[]][] = [['terrace circle', terrace, arc(0, 0, 2.5, 0, 6.283)], ['dense circle', dense, arc(0, 0, 2.5, 0, 6.283)], ['village circle', village(), arc(0, 0, 3, 0, 6.28)], ['village scribble', village(), wild[4]]];
+let some = village();
+for (const w of some.walls) if (w.id % 3 === 0) some = addOpening(some, w.id, 1.5, w.id % 2 ? 'door' : 'window');
+const jobs: [string, Doc, P[]][] = [['terrace circle', terrace, arc(0, 0, 2.5, 0, 6.283)], ['dense circle', dense, arc(0, 0, 2.5, 0, 6.283)], ['village circle', village(), arc(5.4, -3, 3, 0, 6.283)], ['openings circle', some, arc(5.4, -3, 3, 0, 6.283)], ['village scribble', village(), wild[4]]];
 const s = new Session(); s.connect(); s.post('Profiler.enable'); s.post('Profiler.setSamplingInterval', { interval: 200 }); s.post('Profiler.start');
 for (const [name, base, stroke] of jobs) {
   const w = new World() as any, e = add(base, stroke);

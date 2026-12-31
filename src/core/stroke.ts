@@ -7,6 +7,8 @@ import { WORLD_RADIUS } from './constants.ts';
 export const SNAP = 0.6;
 const STEP = 0.12;
 const MIN_LENGTH = 0.4;
+/** Curves may be this far off: too little to see, and fewer points make every edit faster. */
+const FINE = 0.015;
 
 function resample(p: Pt[], step: number): Pt[] {
   const out: Pt[] = [p[0]];
@@ -60,7 +62,7 @@ function tidyRun(run: Pt[]): Pt[] {
   const a = run[0], b = run[run.length - 1];
   const tol = 0.1 + 0.012 * Math.min(10, pathLength(run));
   if (run.every((q) => distSeg2(q[0], q[1], a[0], a[1], b[0], b[1]) < tol * tol)) return [a, b];
-  return rdp(smooth(run, false), 0.01);
+  return rdp(smooth(run, false), FINE);
 }
 
 /**
@@ -145,7 +147,7 @@ export function strokeToPath(raw: readonly Pt[], doc: Doc): { pts: Pt[]; closed:
     const c = corners(loop, true);
     if (!c.length) {
       const s = smooth(loop, true);
-      out = rdp([...s, s[0]], 0.01); out.pop();
+      out = rdp([...s, s[0]], FINE); out.pop();
     } else {
       out = [];
       for (let i = 0; i < c.length; i++) {

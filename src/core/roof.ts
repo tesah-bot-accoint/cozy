@@ -2,10 +2,10 @@
 // and carries a row of tiles. That works for any shape: hips, valleys and cones appear by themselves.
 import earcut from 'earcut';
 import type { Path, Paths } from 'clipper-lib';
-import { area, boolean, ctDifference, ctUnion, fromPath, inPath, jtMiter, offset, SCALE, tidy, toPath } from './clip.ts';
+import { area, boolean, ctDifference, ctUnion, fromPath, inPath, jtMiter, moveSides, offset, SCALE, tidy, toPath } from './clip.ts';
 import { WALL_HEIGHT } from './constants.ts';
 import type { Pt } from './doc.ts';
-import { distSeg2, len, rdp } from './geom.ts';
+import { distSeg2, inRing, len, rdp } from './geom.ts';
 import type { Room } from './rooms.ts';
 
 export interface Roof {
@@ -19,7 +19,7 @@ export interface Roof {
 export const TILE_FLOATS = 9;
 /** How far the eaves stand out, measured from the room outline (which already lies a little outside the wall). */
 const OVERHANG = 0.29;
-const ROW = 0.42;
+const ROW = 0.45;
 const FASCIA = 0.09;
 const PEAK = 5.2;
 /** Height above the eaves after going d metres in. Big roofs level off gently. */
@@ -51,34 +51,77 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       if (ccw === up) idx.push(o + a, o + c, o + b); else idx.push(o + a, o + b, o + c);
     }
   };
-  const row = (f: number[], y: number, fullRun: number, fullRise: number, last: boolean) => {
-    const n = f.length, dir: number[] = [];
+  interface Side { x: number; z: number; ux: number; uz: number; l: number; a: number; b: number; part: number }
+  /** The sides of an outline, with how much each loses at its corners on its way up the slope: a hip takes some, a valley gives some. */
+  const sides = (f: number[], run: number): Side[] => {
+    const n = f.length, dir: number[] = [], out: Side[] = [];
     for (let i = 0; i < n; i += 2) { const x = f[(i + 2) % n] - f[i], z = f[(i + 3) % n] - f[i + 1], l = len(x, z) || 1; dir.push(x / l, z / l, l); }
-    // How much a side loses at a corner on its way up the slope: a hip takes some, a valley gives some.
     const lose = (i: number) => {
       const p = ((i + n / 2 - 1) % (n / 2)) * 3, q = i * 3, cross = dir[p] * dir[q + 1] - dir[p + 1] * dir[q], dot = dir[p] * dir[q] + dir[p + 1] * dir[q + 1];
-      return fullRun * Math.max(-2, Math.min(3, Math.tan(Math.atan2(cross, dot) / 2)));
+      return run * Math.max(-2, Math.min(3, Math.tan(Math.atan2(cross, dot) / 2)));
     };
     for (let i = 0; i < n / 2; i++) {
-      const ux = dir[i * 3], uz = dir[i * 3 + 1], l = dir[i * 3 + 2];
-      if (l < 0.05) continue;
-      let a = lose(i), b = lose((i + 1) % (n / 2));
+      const l = dir[i * 3 + 2], a = lose(i), b = lose((i + 1) % (n / 2));
       // A side that runs out before the next row ends in a point part of the way up.
-      const part = a + b > l ? l / (a + b) : 1, run = fullRun * part, rise = fullRise * part;
-      a *= part; b *= part;
-      const top = l - a - b, k = Math.max(1, Math.round(l / 0.36));
-      // Tiles start a little below the row and run up under the next one, unless they end here.
-      const lo = -0.12, hi = last || part < 1 ? 1 : 1.3, mid = (lo + hi) / 2, long = hi - lo;
+      const part = a + b > l ? l / (a + b) : 1;
+      out.push({ x: f[2 * i], z: f[2 * i + 1], ux: dir[i * 3], uz: dir[i * 3 + 1], l, a: a * part, b: b * part, part });
+    }
+    return out;
+  };
+  /** How far a tile at fraction t of a side can go up (1 = the whole row) before it meets the slope from the other side. */
+  const climb = (f: number[], list: Side[], i: number, t: number, run: number, most: number): number => {
+    const s = list[i], u0 = s.l * t, du = s.a + (s.l - s.a - s.b) * t - u0;
+    const free = (r: number) => {
+      const at = u0 + du * r, x = s.x + s.ux * at - s.uz * run * r, z = s.z + s.uz * at + s.ux * run * r, d = run * r - 0.02;
+      if (d <= 0) return true;
+      for (let j = 0; j < list.length; j++) {
+        if (j === i) continue;
+        // At an inner corner a slope carries on past the end of its side, up to the valley.
+        const q = list[j], X = x - q.x, Z = z - q.z, h = Z * q.ux - X * q.uz;
+        if (h >= d || h <= -d) continue;
+        const u = X * q.ux + Z * q.uz, a = Math.min(0, q.a) * r - u, b = u - q.l + Math.min(0, q.b) * r, e = a > 0 ? a : b > 0 ? b : 0;
+        if (h * h + e * e < d * d) return false;
+      }
+      // Far from everything can also mean out on the other side.
+      return inRing(f, x, z);
+    };
+    if (free(most)) return most;
+    if (most > 1.2 && free(1)) return 1;
+    let a = 0, b = Math.min(most, 1.2);
+    for (let c = 0; c < 6; c++) { const m = (a + b) / 2; if (free(m)) a = m; else b = m; }
+    return a;
+  };
+  /** How far up a row the first wing ends, and how far the rest goes on (1.2 = into the next row). */
+  const ridges = (f: number[], list: Side[], run: number): [number, number] => {
+    let low = 1.2, top = 0;
+    list.forEach((s, i) => {
+      if (s.l < 0.3 || s.part < 1) return;
+      // Where only part of a side meets the other slope, the wing just tapers off.
+      let r = 0;
+      for (const t of [0.5, 0.2, 0.8]) if (r < 1.2) r = Math.max(r, climb(f, list, i, t, run, 1.2));
+      top = Math.max(top, r);
+      if (r * run > 0.035) low = Math.min(low, r);
+    });
+    return [low, top];
+  };
+  const row = (f: number[], list: Side[], y: number, fullRun: number, fullRise: number, last: boolean, wide: boolean) => {
+    list.forEach(({ x, z, ux, uz, l, a, b, part }, i) => {
+      if (l < 0.05) return;
+      const run = fullRun * part, rise = fullRise * part, top = l - a - b, k = Math.max(1, Math.round(l / 0.36));
       for (let q = 0; q < k; q++) {
-        const t = (q + 0.5) / k, u0 = l * t, du = a + top * t - u0, at = u0 + du * mid;
+        const t = (q + 0.5) / k, u0 = l * t, du = a + top * t - u0;
         // In very sharp corners a tile would be stretched into a spike.
         if (Math.abs(du) > 1.7 * fullRun) continue;
+        // Tiles start a little below the row and run up under the next one, unless the slope ends here.
+        const lo = -0.12, most = last || part < 1 ? 1 : 1.22, hi = wide ? most : climb(f, list, i, t, run, most);
+        if (hi < 0.1) continue;
+        const mid = (lo + hi) / 2, long = hi - lo, at = u0 + du * mid;
         tiles.push(
-          f[2 * i] + ux * at - uz * run * mid, y + rise * mid, f[2 * i + 1] + uz * at + ux * run * mid, ux, uz,
+          x + ux * at - uz * run * mid, y + rise * mid, z + uz * at + ux * run * mid, ux, uz,
           (ux * du - uz * run) * long, rise * long, (uz * du + ux * run) * long, (l * (1 - 0.45) + top * 0.45) / k,
         );
       }
-    }
+    });
   };
   const base = fromPath(rim), y0 = WALL_HEIGHT + FASCIA;
   band(base, WALL_HEIGHT, [], 0, false);
@@ -90,20 +133,31 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     yield;
     const { p, d, k } = todo.pop()!;
     let step = ROW * (k > 12 ? 1.07 ** (k - 12) : 1);
-    let inner = offset([p], -step, jtMiter, 3).map((q) => tidy(q, 0.03)).filter((q) => q.length > 2 && area(q) > 0.002);
-    const last = !inner.length;
-    if (last) {
+    const f = fromPath(p), cut = (d: number, tiny: number) => offset([p], -d, jtMiter, 3).filter((q) => area(q) > tiny);
+    // If even more than a row fits simply, no wing ends here and no tile can reach the other side.
+    const wide = moveSides(f, -1.3 * step) !== null, list = sides(f, step), [low, top] = wide ? [1.2, 1.2] : ridges(f, list, step);
+    let inner: Paths = [], last = false;
+    if (low < 1.15 && (top - low) * step > 0.02) {
+      // A wing ends before the rest does. Stop just short of its ridge, so that a thin strip of it
+      // stays in the outline and holds the slope up.
+      inner = cut(step * low - 0.02, 1e-5);
+      if (inner.length) step = step * low - 0.02;
+    }
+    if (!inner.length && (low >= 1.15 || top >= 1)) inner = cut(step, 0.002).map((q) => tidy(q, 0.03)).filter((q) => q.length > 2 && area(q) > 0.002);
+    if (!inner.length) {
       // This part ends within the next row: find the ridge.
+      last = true;
       let round = 0;
       for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; round += len(q.X - p[i].X, q.Y - p[i].Y) / SCALE; }
-      // The ridge of any strip lies between area / perimeter and twice that.
+      // The ridge of any strip lies between area / perimeter and twice that. Where the sides meet is a good first guess.
+      const guess = Math.max(...list.map((s, i) => climb(f, list, i, 0.5, s.part * step, 1.2) * s.part * step));
       let a = 0, b = Math.min(step, (2.1 * area(p)) / round);
-      for (let i = 0; i < 4; i++) { const mid = i ? (a + b) / 2 : b * 0.72, t = offset([p], -mid, jtMiter, 3).filter((q) => area(q) > 1e-5); if (t.length) { a = mid; inner = t; } else b = mid; }
+      for (let i = 0; i < 4 && b - a > 0.012; i++) { const mid = i ? (a + b) / 2 : Math.min(b, guess) - 0.008, t = mid > a ? cut(mid, 1e-5) : []; if (t.length) { a = mid; inner = t; if (!i) break; } else b = Math.max(mid, 0.012); }
       step = a;
     }
-    const f = fromPath(p), y = y0 + lift(d), y1 = y0 + lift(d + step);
+    const y = y0 + lift(d), y1 = y0 + lift(d + step);
     band(f, y, inner.map(fromPath), y1, true);
-    if (step > 0.05) row(f, y, step, y1 - y, last);
+    if (step > 0.05) row(f, sides(f, step), y, step, y1 - y, last, wide);
     for (const q of inner) if (last) band(fromPath(q), y1, [], 0, true); else todo.push({ p: q, d: d + step, k: k + 1 });
   }
   return { key, outline: base, surface: { v: new Float32Array(v), i: new Uint32Array(idx) }, tiles: new Float32Array(tiles) };

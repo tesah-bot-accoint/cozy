@@ -97,8 +97,10 @@ function fit(doc: Doc, w: Wall, s: number, kind: OpeningKind, id: number): Openi
   // Corners between those samples count too.
   const { at } = track(w);
   for (let k = 0; k < at.length; k++) { const e = apart(w, at[k], s); if (e < half) bend = Math.max(bend, Math.abs(place(at[k])[1])); }
+  for (const e of [-half, half]) if (w.closed || (s + e >= 0 && s + e <= total)) bend = Math.max(bend, Math.abs(place(s + e)[1]));
   if (bend > 0.13) return null;
-  const depth = HALF + bend + 0.008;
+  // Where the wall turns, its face lies a little further out than half its thickness.
+  const depth = HALF * 1.03 + bend + 0.008;
   // Just beyond the edges the wall may bend away, but not back in front of the hole.
   const near = half + 0.7;
   for (let d = half; d < near; d += 0.1) for (const e of [d, -d]) {
@@ -165,7 +167,7 @@ export function openOpenings(doc: Doc): Opening[] {
 interface Fit { wall: Wall; x: number; z: number; open: Opening | null }
 const memo = { walls: new Set<Wall>(), fits: new Map<OpeningRef, Fit>() };
 /** Do two openings in this wall leave too little stone between them? */
-export const tooClose = (w: Wall, a: OpeningRef | Opening, b: OpeningRef | Opening) => apart(w, a.s, b.s) < (SHAPES[a.kind].width + SHAPES[b.kind].width) / 2 + PIER;
+export const tooClose = (w: Wall, a: OpeningRef | Opening, b: OpeningRef | Opening) => apart(w, a.s, b.s) < (SHAPES[a.kind].width + SHAPES[b.kind].width) / 2 + PIER - 1e-6;
 
 /** The closest place to s on this wall where an opening fits, or null. */
 export function findRoom(doc: Doc, wall: number, s: number, kind: OpeningKind, id = doc.nextId): OpeningRef | null {
@@ -175,9 +177,9 @@ export function findRoom(doc: Doc, wall: number, s: number, kind: OpeningKind, i
   for (let d = 0; d <= 1.6; d += 0.05) for (const at of d ? [s + d, s - d] : [s]) {
     // Round first: what is checked must be exactly what is stored.
     const total = track(w).total, e = Math.round((w.closed ? ((at % total) + total) % total : at) * 1000) / 1000;
-    if (mates.some((o) => apart(w, o.s, e) < (o.width + width) / 2 + PIER)) continue;
+    if (mates.some((o) => apart(w, o.s, e) < (o.width + width) / 2 + PIER - 1e-6)) continue;
     const o = fit(doc, w, e, kind, id);
-    if (o) return { id, wall, s: o.s, kind };
+    if (o) return { id, wall, s: e, kind };
   }
   return null;
 }

@@ -51,6 +51,16 @@ describe('windows and doors', () => {
     for (const [x, z, k] of holes) d = place(d, x, z, k);
     checkSound(d, holes.length);
   });
+  it('round towers of any size: openings are clear and leave no gaps', () => {
+    let cut = 0;
+    for (let k = 0; k < 24; k++) {
+      let d = docOf(arc(0, 0, 1.5 + k * 0.09, k, k + 2 * Math.PI));
+      for (let a = 0; a < 4; a++) d = addOpening(d, 1, a * (1.9 + k * 0.05) + k * 0.13, a % 2 ? 'window' : 'door');
+      const n = build(d).openings().length;
+      cut += n; checkSound(d, n);
+    }
+    expect(cut).toBeGreaterThan(40);
+  });
   it('a door reaches the ground, a window does not, both leave stones above', () => {
     const w = build(place(place(docOf(line(-5, 0, 5, 0)), -2, 0, 'door'), 2, 0, 'window')), [door, win] = [...w.openings()].sort((a, b) => a.x - b.x);
     expect(door.y0).toBe(0); expect(door.y1).toBeGreaterThan(1.8); expect(door.y1).toBeLessThan(2.2);

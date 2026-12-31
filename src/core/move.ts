@@ -1,11 +1,13 @@
 // Pulling on a wall: corners stay corners, straight sides slide, curves bend softly.
-import { WORLD_RADIUS } from './constants.ts';
+import { HALF, WORLD_RADIUS } from './constants.ts';
 import type { Doc, Pt, Wall } from './doc.ts';
 import { len, nearestOnPath, pathLength } from './geom.ts';
 import { findRoom, openOpenings } from './openings.ts';
 
 /** Ends closer than this to another wall count as joined to it. */
 const JOINED = 0.06;
+/** An end that points at another wall and stops this close to its middle touches it with its body, which closes a room. */
+const LEAN = 2 * HALF + 0.14;
 const GRAB_CORNER = 0.5;
 
 const round = (v: number) => Math.round(v * 1000) / 1000;
@@ -52,7 +54,7 @@ const TAIL = 1.5;
 function close(a: Wall, b: Wall): boolean {
   const box = (w: Wall) => { let q = boxes.get(w); if (!q) { const x = w.pts.map((p) => p[0]), z = w.pts.map((p) => p[1]); boxes.set(w, (q = [Math.min(...x), Math.max(...x), Math.min(...z), Math.max(...z)])); } return q; };
   const p = box(a), q = box(b);
-  return p[0] <= q[1] + JOINED && q[0] <= p[1] + JOINED && p[2] <= q[3] + JOINED && q[2] <= p[3] + JOINED;
+  return p[0] <= q[1] + LEAN && q[0] <= p[1] + LEAN && p[2] <= q[3] + LEAN && q[2] <= p[3] + LEAN;
 }
 const boxes = new WeakMap<Wall, number[]>();
 
@@ -70,6 +72,13 @@ function touch(o: Wall, end: number, by: Wall): Touch | null {
   const p = o.pts[end], q = nearestOnPath(by.pts, by.closed, p[0], p[1]);
   if (q.d <= JOINED) return { s: q.s, x: q.x, z: q.z, tail: 0, ux: 0, uz: 0 };
   const step = end ? -1 : 1, n = by.pts.length;
+  const lean = (): Touch | null => {
+    if (q.d > LEAN) return null;
+    // Two walls side by side also come this close, but do not point at each other.
+    const b = o.pts[end + step], l = len(p[0] - b[0], p[1] - b[1]), tip = !by.closed && (q.s < 1e-6 || q.s > pathLength(by.pts) - 1e-6);
+    if (!tip && ((q.x - p[0]) * (p[0] - b[0]) + (q.z - p[1]) * (p[1] - b[1])) / (l * q.d) < 0.4) return null;
+    return { s: q.s, x: q.x, z: q.z, tail: 0, ux: 0, uz: 0 };
+  };
   let past = 0;
   for (let i = end; i + step >= 0 && i + step < o.pts.length; i += step) {
     const a = o.pts[i], b = o.pts[i + step], l = len(b[0] - a[0], b[1] - a[1]);
@@ -83,11 +92,11 @@ function touch(o: Wall, end: number, by: Wall): Touch | null {
       at += k;
     }
     // Past a bend only short tails count: a longer arm cannot simply be pushed.
-    if (best) return i === end || best.tail <= TAIL ? best : null;
+    if (best) return i === end || best.tail <= TAIL ? best : lean();
     past += l;
-    if (past > TAIL) return null;
+    if (past > TAIL) break;
   }
-  return null;
+  return lean();
 }
 
 /** How far the spot at arc length s has moved, given the wall's new points. */
@@ -108,23 +117,25 @@ function holdOwnEnds(w: Wall, pts: Pt[]) {
   if (w.closed) return;
   const n = w.pts.length;
   for (const end of [0, n - 1]) {
-    let past = 0, best = JOINED, on = -1, t = 0;
+    let past = 0, best = LEAN, on = -1, t = 0;
     for (let i = end ? n - 2 : 0; i >= 0 && i < n - 1; i += end ? -1 : 1) {
       const a = w.pts[i], b = w.pts[i + 1], [x, z] = w.pts[end], dx = b[0] - a[0], dz = b[1] - a[1], l = dx * dx + dz * dz;
       if (past > 0.6 && l) {
         const f = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l)), d = len(x - a[0] - dx * f, z - a[1] - dz * f);
-        if (d < best) { best = d; on = i; t = f; }
+        const c = w.pts[end ? n - 2 : 1], ux = x - c[0], uz = z - c[1], gx = a[0] + dx * f - x, gz = a[1] + dz * f - z;
+        if (d < best && (d <= JOINED || (ux * gx + uz * gz) / (len(ux, uz) * d) >= 0.4)) { best = d; on = i; t = f; }
       }
       past += Math.sqrt(l);
     }
     if (on < 0) continue;
-    const a = pts[on], b = pts[on + 1];
+    const a = pts[on], b = pts[on + 1], p = w.pts[on], r = w.pts[on + 1];
+    const [ox, oz] = best > JOINED ? [w.pts[end][0] - p[0] - (r[0] - p[0]) * t, w.pts[end][1] - p[1] - (r[1] - p[1]) * t] : [0, 0];
     if (pts[end][0] !== w.pts[end][0] || pts[end][1] !== w.pts[end][1]) {
-      const q = nearestOnPath([a, b], false, pts[end][0], pts[end][1]);
-      pts[end] = [round(q.x), round(q.z)];
+      const q = nearestOnPath([a, b], false, pts[end][0] - ox, pts[end][1] - oz);
+      pts[end] = inside(q.x + ox, q.z + oz);
     } else {
       const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
-      pts[end] = [round(x), round(z)];
+      pts[end] = inside(x + ox, z + oz);
     }
   }
 }
@@ -178,8 +189,10 @@ export function dragWall(doc: Doc, id: number, s: number, dx: number, dz: number
       if (n && len(n.x - q.x, n.z - q.z) < 1) continue;
       pts[end] = inside(q.x + t.ux * t.tail, q.z + t.uz * t.tail);
     } else {
-      const q = nearestOnPath(at, o.closed, pts[end][0], pts[end][1]);
-      pts[end] = [round(q.x), round(q.z)];
+      // Keep the little distance there was, if it only leaned.
+      const [ox, oz] = len(w.pts[end][0] - t.x, w.pts[end][1] - t.z) > JOINED ? [w.pts[end][0] - t.x, w.pts[end][1] - t.z] : [0, 0];
+      const q = nearestOnPath(at, o.closed, pts[end][0] - ox, pts[end][1] - oz);
+      pts[end] = inside(q.x + ox, q.z + oz);
     }
     break;
   }
@@ -213,7 +226,9 @@ export function dragWall(doc: Doc, id: number, s: number, dx: number, dz: number
   let next: Doc = { ...doc, walls, openings };
   // One that no longer fits where it was moves over to the nearest place that does.
   if (openings.length) {
-    const was = openOpenings(doc);
+    const was = openOpenings(doc), first = new Set(was.map((o) => o.id));
+    // The bricked-up ones queue behind those that are open, so they cannot push one out.
+    if (next.openings.some((o, i) => i && first.has(o.id) && !first.has(next.openings[i - 1].id))) next = { ...next, openings: [...next.openings.filter((o) => first.has(o.id)), ...next.openings.filter((o) => !first.has(o.id))] };
     let now = new Set(openOpenings(next).map((o) => o.id));
     for (const { id: it } of was) {
       if (now.has(it)) continue;

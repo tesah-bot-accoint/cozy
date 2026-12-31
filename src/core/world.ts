@@ -142,7 +142,7 @@ export class World {
     for (const s of this.dirtySeeds(segsChanged, toggled)) (s.c < LAYOUTS ? todo.low : todo.high).add(s);
     // Replaced seeds count as changed above, but there is nothing left to build for them.
     for (const s of seedsOut) { todo.low.delete(s); todo.high.delete(s); }
-    for (const o of moved) for (let c = 0; c < NC; c++) this.nearSeeds(c, o.x, o.z, REACH + 1, (s) => { if (s.on) (c < LAYOUTS ? todo.low : todo.high).add(s); });
+    for (const o of moved) for (let c = 0; c < NC; c++) this.nearSeeds(c, o.x, o.z, REACH + 1, (s) => { if (s.on && (!s.cell.length || reaches(s.cell, o))) (c < LAYOUTS ? todo.low : todo.high).add(s); });
     for (const s of segsChanged) { Rooms.tilesOf(s, (t) => todo.ground.add(t)); this.wiltNear(s.ax, s.az, s.bx, s.bz, IVY_REACH); }
     for (const o of moved) { tilesNear(o.x, o.z, o.x, o.z, 2.2, (t) => todo.plants.add(t)); this.wiltNear(o.x, o.z, o.x, o.z, IVY_REACH + 0.35); }
   }
@@ -387,7 +387,7 @@ export class World {
     s.cell = cell; s.whole = whole;
     let parts = whole, lit = s.c === NC - 1 ? 1 : 0;
     for (const o of this.openAt.get(s.tile) ?? []) {
-      if (Math.abs(o.x - s.x) > REACH + 1 || Math.abs(o.z - s.z) > REACH + 1) continue;
+      if (!reaches(cell, o)) continue;
       if (o.c0 === s.c + 1) lit |= 1;
       if (o.c1 === s.c) lit |= 2;
       if (s.c >= o.c0 && s.c < o.c1) parts = cutOpening(parts, o);
@@ -403,20 +403,27 @@ export class World {
     // 1. The convex cell: everything nearer to this seed than to its neighbours.
     const box = [s.x - REACH, s.z - REACH, s.x + REACH, s.z - REACH, s.x + REACH, s.z + REACH, s.x - REACH, s.z + REACH];
     let cell = box.slice(), tags = [-1, -1, -1, -1], tmp: number[] = [], tmpTags: number[] = [];
-    const near: { d: number; o: Seed }[] = [];
+    const near: { d: number; o: Seed }[] = [], far: { d: number; o: Seed }[] = [];
     this.nearSeeds(s.c, s.x, s.z, 2 * REACH, (o) => {
       if (!o.on || o === s) return;
       const dx = o.x - s.x, dz = o.z - s.z;
-      if (dx < 2 * REACH && dx > -2 * REACH && dz < 2 * REACH && dz > -2 * REACH) near.push({ d: len(dx, dz), o });
+      if (dx >= 2 * REACH || dx <= -2 * REACH || dz >= 2 * REACH || dz <= -2 * REACH) return;
+      const d = len(dx, dz);
+      (d < CLOSE ? near : far).push({ d, o });
     });
-    shortSort(near, (a, b) => a.d - b.d || before(a.o, b.o));
+    // Nearest first. The far ones rarely matter, so they are only sorted when they do.
+    const byDistance = (a: { d: number; o: Seed }, b: { d: number; o: Seed }) => a.d - b.d || before(a.o, b.o);
+    shortSort(near, byDistance);
+    let more = true;
     const cut = (i: number) => {
       const { d, o } = near[i], nx = (o.x - s.x) / d, nz = (o.z - s.z) / d, k = (d - GAP) / 2;
       clipHalfPlane(cell, tags, s.x + nx * k, s.z + nz * k, nx, nz, tmp, tmpTags, i);
       [cell, tmp] = [tmp, cell]; [tags, tmpTags] = [tmpTags, tags];
     };
     let r = REACH * Math.SQRT2;
-    for (let i = 0; i < near.length && (near[i].d - GAP) / 2 < r; i++) {
+    for (let i = 0; ; i++) {
+      if (more && i === near.length && (CLOSE - GAP) / 2 < r) { more = false; near.push(...shortSort(far.filter((q) => (q.d - GAP) / 2 < r), byDistance)); }
+      if (i >= near.length || (near[i].d - GAP) / 2 >= r) break;
       const { d, o } = near[i], k = ((d - GAP) / 2) * d, dx = o.x - s.x, dz = o.z - s.z;
       let hit = false;
       for (let q = 0; q < cell.length && !hit; q += 2) hit = (cell[q] - s.x) * dx + (cell[q + 1] - s.z) * dz > k;
@@ -519,6 +526,17 @@ const cutsKey = (cuts: Opening[]) => cuts.map((o) => `${o.s},${o.width}`).join()
 const openingKey = (o: Opening) => `${o.id},${o.kind},${o.x},${o.z},${o.tx},${o.tz},${o.depth}`;
 
 /** Take the opening out of these outlines. Cut faces are tagged 2: they are visible stone. */
+/** Can a stone from this cell touch the opening? */
+function reaches(cell: number[], o: Opening): boolean {
+  const r = o.width / 2 + o.depth;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < cell.length; i += 2) { x0 = Math.min(x0, cell[i]); x1 = Math.max(x1, cell[i]); z0 = Math.min(z0, cell[i + 1]); z1 = Math.max(z1, cell[i + 1]); }
+  return o.x + r > x0 && o.x - r < x1 && o.z + r > z0 && o.z - r < z1;
+}
+
+/** Neighbours within this distance usually shape a stone; hardly any further ones do. */
+const CLOSE = 1.4;
+
 function cutOpening(parts: Part[], o: Opening): Part[] {
   const e = o.width / 2, D = o.depth, out: Part[] = [];
   for (const p of parts) {

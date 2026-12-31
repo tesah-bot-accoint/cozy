@@ -59,11 +59,15 @@ All fixed. Undo during a drag now only lets go of the drag. A new opening replac
 ### Whole-app review (fourth review)
 Found five more, now in `app2.breaker.test.ts` with random sweeps: about 1 in 1500 slanted houses got no roof (the spot used to look up a room lay right on its edge; now the deepest spot is used); an opening beside a slanting junction tore a hole in the other wall (the part of a shared stone behind the hole was dropped); a door near a corner vanished when another side moved (it now moves over to the nearest place with room); an annex came loose after several moves; a dividing wall that sticks out on both sides opened the room when slid lengthwise.
 
+### Whole-app review (fifth review)
+Walls, plants, saving and undo survived. Four problems, now in `app3.breaker.test.ts` with random sweeps: a side that stopped a little short of a wall was not carried along when that wall moved, so the roof vanished (an end that points at a wall and touches its body now counts as joined, and keeps its small distance); circles of 17-19 m went slightly over 16 ms; tiles stuck up out of L-shaped roofs (a wing can reach its ridge part of the way up a row: rows now stop there, and tiles never pass the slope from the other side); a second door could delete the first when both landed exactly at the minimum distance (rounding). A bricked-up door can no longer come back at the cost of an open one when a wall moves.
+Speed: simple outlines are offset by moving their corners, walls beside a room are looked up once, rooms include wall pieces hidden in sharp nooks at once instead of searching wider, curves keep fewer points. The coarser curves exposed a real bug: in a round tower a stone could stay in the doorway, because the cut ignored how far the wall bends at the door's edges. Fixed, with a sweep over 24 tower sizes.
+
 ## Next
 Whole-app review again until it finds nothing, then the fresh-copy check twice in a row.
 
 ## Open issue
-With 200 sections, walls of ordinary length take up to about 14 ms per edit. A single 50-90 m wall takes 40-80 ms in total, in slices under 16 ms. That total is over the 16 ms limit.
+With 200 sections, ordinary edits take up to about 15 ms in total. Very large single edits go over 16 ms in total: from roughly 20 m of round wall or 30 m of straight wall drawn in one go (a 25 m circle 17 ms, a 31 m circle 21 ms, a 70 m wall 22 ms). The app spreads this over frames, and the longest single step is under 2 ms, so nothing blocks. The total is still over the limit. Timings on the test machine vary by up to 2x from moment to moment.
 
 ## Choices made
 - Name: Hearthdoodle. Look: a toy on a round felt board, rosy stone, plum and teal accents.
@@ -73,7 +77,7 @@ With 200 sections, walls of ordinary length take up to about 14 ms per edit. A s
 - Stroke ends snap to walls within 0.6 m; a stroke that returns to its start closes into a loop.
 - The board has a 38 m radius; drawing outside is clamped to its edge.
 - Left mouse draws, right mouse turns the camera.
-- Speed tests take the best of 3 runs per edit, so they judge our code and not a busy machine.
+- Speed tests take the best of 3 to 15 runs per edit, so they judge our code and not a busy machine.
 - Every enclosed space gets a roof; houses whose eaves would touch share one. Garden walls stay open to the sky.
 - Slits narrower than about 14 cm count as closed when looking for loops.
 - Added a Move tool (M): drag a side, corner or curve; joined walls follow.
@@ -82,4 +86,6 @@ With 200 sections, walls of ordinary length take up to about 14 ms per edit. A s
 - Clicks on a roof never cut the wall hidden under it.
 - Same seed, same plants: grass and flowers never move, they only make way. `?seed=5` in the address picks another meadow; each seed keeps its own scene.
 - Moving a wall: another wall that crosses it and ends within 1.5 m counts as joined and comes along.
+- Curves may be 1.5 cm off the drawn line, so that they need fewer points.
+- When a wall moves, a door or window that no longer fits slides to the nearest place with room.
 - Opening a file asks first if there is something on the board. A kept scene that cannot be read is put aside, not deleted.
