@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | needs review 3 | 9 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | review 1 fixed, needs review 2 | 8 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | built, needs breaker review | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | built, needs breaker review | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | built, needs breaker review | 1 | `tests/save.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); everything else passes | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | twelfth review fixed, in review 13 | 8 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | nothing found in review 12, in review 13 | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | nothing found in review 12, in review 13 | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | nothing found in review 12, in review 13 | 1 | `tests/save.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -98,11 +98,24 @@ Moving, windows and doors, saving, undo and touch survived. Now in `app9.breaker
 - A yard was roofed over if its house belonged to a building of more than six rooms (parts of a big roof overlap by 3 cm, which closed the gateway).
 - Found on the way: a fallback compared how many walls there were instead of which; a way in only 17 cm wide was still roofed over.
 
+### Whole-app review (twelfth review)
+Stones, coverage, openings, plants, saving, undo, touch and step-by-step building survived. Now in `app10.breaker.test.ts`:
+- Pulling one of several parallel walls closer than 0.63 m dragged all of them. Now a wall end only counts as joined if it points at the other wall. Fixed.
+- A bare triangle of roof of 3 m2 hung over open ground at one inner corner: earcut fills a wrong area once in thousands of shapes. The area gives it away, and the shape is then turned a little and filled again. Fixed.
+- Rows of houses 0.5-0.65 m apart took 22-30 ms per small edit. Now 10-15 ms. Fixed.
+- 200 loose walls tangled in 32 x 32 m: small edits took up to 49 ms, now up to 28 ms. NOT fixed, see Open issue. Its test fails and stays as it is.
+  Tried: remember rooms that no changed wall is close to; remember each spot looked at in a slit; keep a scan if the rooms near it look the same; no second trace of a room's outline; split big roofs per room at 1, 3 or 6 rooms (no difference, so the last one was dropped).
+- Pitfall: copies of a room shared one variable for the extra walls, so building step by step differed from building at once. Each copy now works out its own.
+
 ## Next
-Whole-app review again until it finds nothing, then the fresh-copy check twice in a row.
+Review 13, fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
-With 200 sections, ordinary edits take up to 11-14 ms in total. Very large single edits go over 16 ms in total: from roughly 20 m of round wall or 30 m of straight wall drawn in one go. Measured right across the village: a 60 m straight wall 26 ms, a 20 m wide circle 39 ms, a 28 m wide circle 74 ms, a very long scribble 56 ms. The app spreads this over frames in slices of about 5 ms; the longest single step is 6 ms, so nothing blocks, but the total is over the limit. Timings on the test machine vary by up to 2x from moment to moment, so a speed test can fail there now and then (seen in about 1 of 6 full runs, on a different test each time) and pass when run again.
+BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:
+1. Small edits among 200 loose, tangled walls: 9 to 15 of 60 tried take 16-28 ms. They change one room of 90-290 m2 with 60-100 corners, whose outline and roof are then made anew. The time is spread over many stages, so no single fix is left; it would take a roof that is updated piece by piece.
+2. Very large single edits, from roughly 20 m of round wall or 30 m of straight wall drawn in one go: 30-66 ms in total.
+In both cases the app spreads the work over frames in slices of about 5 ms, and the longest single step measured is 4.5 ms, so drawing does not stutter.
+Timings on the test machine vary by up to 2x from moment to moment, so other speed tests can fail there now and then.
 
 ## Choices made
 - Name: Hearthdoodle. Look: a toy on a round felt board, rosy stone, plum and teal accents.
