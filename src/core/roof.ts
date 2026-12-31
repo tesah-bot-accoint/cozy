@@ -66,6 +66,26 @@ function mend(t: number[], f: number[], m: number) {
   }
 }
 
+/** Once in thousands of shapes earcut fills ground outside or leaves some out. The area gives that away, and turning the shape a little helps. */
+function triangles(flat: number[], holes: number[]): number[] {
+  let want = 0, best: number[] = [], least = Infinity;
+  const ends = [0, ...holes, flat.length / 2];
+  for (let h = 0; h + 1 < ends.length; h++) {
+    let a = 0;
+    for (let i = ends[h]; i < ends[h + 1]; i++) { const j = i + 1 < ends[h + 1] ? i + 1 : ends[h]; a += (flat[2 * i] * flat[2 * j + 1] - flat[2 * j] * flat[2 * i + 1]) / 2; }
+    want += h ? -Math.abs(a) : Math.abs(a);
+  }
+  for (const turn of [0, 0.7, 1.9, 2.8, 4.1, 5.3]) {
+    const c = Math.cos(turn), s = Math.sin(turn), f = turn ? flat.map((_, i) => (i % 2 ? flat[i - 1] * s + flat[i] * c : flat[i] * c - flat[i + 1] * s)) : flat, t = earcut(f, holes.length ? holes : undefined, 2);
+    let got = 0;
+    for (let k = 0; k < t.length; k += 3) { const [a, b, d] = [2 * t[k], 2 * t[k + 1], 2 * t[k + 2]]; got += Math.abs((flat[b] - flat[a]) * (flat[d + 1] - flat[a + 1]) - (flat[b + 1] - flat[a + 1]) * (flat[d] - flat[a])) / 2; }
+    const off = Math.abs(got - want);
+    if (off < least) { least = off; best = t; }
+    if (least < 0.002) break;
+  }
+  return best;
+}
+
 function* build(key: string, rim: Path): Generator<void, Roof> {
   const v: number[] = [], idx: number[] = [], tiles: number[] = [];
   const ring = (f: number[], y: number) => { const o = v.length / 3; for (let i = 0; i < f.length; i += 2) v.push(f[i], y, f[i + 1]); return o; };
@@ -73,7 +93,7 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
   const band = (outer: number[], yo: number, inner: number[][], yi: number, up: boolean) => {
     const o = ring(outer, yo), flat = outer.slice(), holes: number[] = [];
     for (const h of inner) { holes.push(flat.length / 2); flat.push(...h); ring(h, yi); }
-    const t = earcut(flat, holes.length ? holes : undefined, 2);
+    const t = triangles(flat, holes);
     if (inner.length) mend(t, flat, outer.length / 2);
     for (let k = 0; k < t.length; k += 3) {
       const [a, b, c] = [t[k], t[k + 1], t[k + 2]];
@@ -350,8 +370,9 @@ export class Roofs {
         yield* make(`${name(i)}<${first.map(name).sort().join()}`, () => {
           if (!first.length) return [me.out];
           // but nowhere past the eaves, or a narrow way into a yard would close again.
-          const others = first.map((j) => list[j][1].out).sort(before);
-          return boolean(ctIntersection, offset(boolean(ctDifference, [me.out], others), 0.03, jtMiter, 2), [me.out, ...others]);
+          const others = first.map((j) => list[j][1].out).sort(before), part = boolean(ctDifference, [me.out], others), grown = offset(part, 0.03, jtMiter, 2);
+          const holes = (p: Paths) => p.filter((q) => area(q) < -YARD).length;
+          return holes(grown) > holes(part) ? boolean(ctIntersection, grown, [me.out, ...others]) : grown;
         });
       }
     }

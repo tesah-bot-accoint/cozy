@@ -76,7 +76,10 @@ function touch(o: Wall, end: number, by: Wall): Touch | null {
     if (q.d > LEAN) return null;
     // Two walls side by side also come this close, but do not point at each other.
     const b = o.pts[end + step], l = len(p[0] - b[0], p[1] - b[1]), tip = !by.closed && (q.s < 1e-6 || q.s > pathLength(by.pts) - 1e-6);
-    if (!tip && ((q.x - p[0]) * (p[0] - b[0]) + (q.z - p[1]) * (p[1] - b[1])) / (l * q.d) < 0.4) return null;
+    let at = ((q.x - p[0]) * (p[0] - b[0]) + (q.z - p[1]) * (p[1] - b[1])) / (l * q.d);
+    // Where two ends meet, either may point at the other.
+    if (tip) { const first = q.s < 1e-6, e = by.pts[first ? 0 : by.pts.length - 1], f = by.pts[first ? 1 : by.pts.length - 2]; at = Math.max(at, ((p[0] - e[0]) * (e[0] - f[0]) + (p[1] - e[1]) * (e[1] - f[1])) / (len(e[0] - f[0], e[1] - f[1]) * q.d)); }
+    if (at < 0.4) return null;
     return { s: q.s, x: q.x, z: q.z, tail: 0, ux: 0, uz: 0 };
   };
   let past = 0;
