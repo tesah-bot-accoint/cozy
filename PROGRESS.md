@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in reviews 15 to 21 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | DONE (nothing found in reviews 18 to 21) | 10 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | DONE (nothing found in reviews 12 to 21) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | DONE (nothing found in reviews 12 to 21) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | review 21 found one small problem, fixed, in review 22 | 5 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in reviews 15 to 22 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | review 22 found blades sticking out of uneven roofs, fixed, in review 23 | 11 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | DONE (nothing found in reviews 12 to 22) | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | DONE (nothing found in reviews 12 to 22) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | DONE (nothing found in review 22) | 5 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -177,11 +177,17 @@ Stones, roofs, windows and doors, plants, reloading and files: nothing found. No
 - With storage switched off, the message said there was no room. Fixed.
 - Two tabs changed within about 1 ms of each other can still lose a wall (2 of 11 tries by script, none of 55 from 10 ms on). Known limit, same cause as with three tabs.
 
+### Whole-app review (twenty-second review)
+Stones, windows and doors, plants, saving and undo: nothing found. Now in `tests/app17.breaker.test.ts` (1,001 uneven houses), seen to fail first:
+- Dark blades stuck out through the tiles of houses with uneven walls, up to 0.4 m, in about half of all shaky hand-drawn houses. The strips between two rows were filled with triangles that could join corners metres apart, straight across a bend. Two attempts: turning single pairs of triangles towards the slope left about 80 of 200 very shaky houses wrong, because no single turn helped there. Kept: first make all triangles compact (Delaunay), then turn them towards the slope. The worst of the two looked at closely went from 0.28 to 0.015 m. This also replaces the sixth review's repair for flat shelves. Fixed, same speed.
+- Why it was missed for so long: the older height test allows 25 cm and used mostly straight walls, and my screenshots showed straight or round houses.
+- Speed: a long wall or big ring across 100 round houses with cross walls takes 22-105 ms in total, never over 15 ms in one go. See Open issue.
+
 ## Test that seems wrong (left for you)
 `e2e/save.spec.ts`, "a wall being drawn in one window survives an edit that arrives from another": fails. I wrote it in round 19 with a wrong count. While the mouse is down it expects the wall being drawn to be counted already, but a wall only enters the scene when the mouse is released. So it can only pass if the app counts unfinished walls. By your rule I left it as it is. "a drag under way goes on when an edit arrives from another window" checks the same thing with the right count, and passes. If you agree, the first one can be deleted.
 
 ## Next
-Review 22, fix what it finds, then the fresh-copy check twice in a row.
+Review 23, fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:

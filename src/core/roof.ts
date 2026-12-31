@@ -38,31 +38,53 @@ function simplify(p: Path): Path {
 }
 
 /**
- * Triangles with all corners on one level make flat shelves in a slope. Turn the diagonals between
- * them around, so that they connect the lower outline (the first m points) with the upper ones.
+ * A triangle that joins corners metres apart can stand high above the slope where the outline bends
+ * inwards, and one with all corners on one level is a flat shelf. Wherever two triangles could also be
+ * split the other way, take whichever is nearer to the slope, which rises from the lower outline (the
+ * first m points) by one row over `run` metres.
  */
-function mend(t: number[], f: number[], m: number) {
-  const level = (p: number) => p < m, side = (p: number, q: number, r: number) => (f[2 * q] - f[2 * p]) * (f[2 * r + 1] - f[2 * p + 1]) - (f[2 * q + 1] - f[2 * p + 1]) * (f[2 * r] - f[2 * p]);
-  // Without such a triangle there is nothing to mend.
-  const shelf = () => { for (let k = 0; k < t.length; k += 3) if (level(t[k]) === level(t[k + 1]) && level(t[k]) === level(t[k + 2])) return true; return false; };
-  for (let round = 0, again = true; again && round < 12 && shelf(); round++) {
-    again = false;
-    const at = new Map<number, number>();
-    for (let k = 0; k < t.length; k++) at.set(t[k] * 65536 + t[k - (k % 3) + ((k + 1) % 3)], k);
-    const touched = new Set<number>();
-    for (let k = 0; k < t.length; k++) {
-      const k0 = k - (k % 3), a = t[k], b = t[k0 + ((k + 1) % 3)], c = t[k0 + ((k + 2) % 3)];
-      if (level(a) !== level(b)) continue;
-      const o = at.get(b * 65536 + a);
-      if (o === undefined) continue;
-      const o0 = o - (o % 3), d = t[o0 + ((o + 2) % 3)];
-      if (level(c) === level(d) || touched.has(k0) || touched.has(o0)) continue;
-      // Only if the four corners really surround the new diagonal.
-      const p = side(c, d, a), q = side(c, d, b);
-      if (p * q >= 0 || Math.min(Math.abs(p), Math.abs(q)) < 1e-9) continue;
-      t[k0] = c; t[k0 + 1] = a; t[k0 + 2] = d; t[o0] = d; t[o0 + 1] = b; t[o0 + 2] = c;
-      touched.add(k0); touched.add(o0); again = true;
-    }
+function hug(t: number[], f: number[], m: number, run: number, rise: number) {
+  const side = (p: number, q: number, r: number) => (f[2 * q] - f[2 * p]) * (f[2 * r + 1] - f[2 * p + 1]) - (f[2 * q + 1] - f[2 * p + 1]) * (f[2 * r] - f[2 * p]);
+  const slope = (x: number, z: number) => {
+    let d = run * run;
+    for (let i = 0, j = m - 1; i < m; j = i++) d = Math.min(d, distSeg2(x, z, f[2 * j], f[2 * j + 1], f[2 * i], f[2 * i + 1]));
+    return Math.sqrt(d) / run;
+  };
+  const up = (g: number) => (g < m ? 0 : 1);
+  // First no triangle longer than it needs to be: from there, single turns lead to the slope.
+  turn(t, f, (a, b, c, d) => {
+    const ax = f[2 * a] - f[2 * d], az = f[2 * a + 1] - f[2 * d + 1], bx = f[2 * b] - f[2 * d], bz = f[2 * b + 1] - f[2 * d + 1], cx = f[2 * c] - f[2 * d], cz = f[2 * c + 1] - f[2 * d + 1];
+    const A = ax * ax + az * az, B = bx * bx + bz * bz, C = cx * cx + cz * cz, k = A * (bx * cz - bz * cx) - B * (ax * cz - az * cx) + C * (ax * bz - az * bx);
+    return k * side(a, b, c) > 1e-9;
+  });
+  turn(t, f, (a, b, c, d) => {
+    // Heights where the two ways to split cross, as a share of the row.
+    const p = side(c, d, a), u = p / (p - side(c, d, b)), r = side(a, b, c), w = r / (r - side(a, b, d));
+    const now = up(a) + (up(b) - up(a)) * u, then = up(c) + (up(d) - up(c)) * w;
+    if (Math.abs(now - then) * rise < 0.01) return false;
+    const want = slope(f[2 * a] + (f[2 * b] - f[2 * a]) * u, f[2 * a + 1] + (f[2 * b + 1] - f[2 * a + 1]) * u);
+    return Math.abs(then - want) < Math.abs(now - want) - 1e-6;
+  });
+}
+/** Wherever triangles abc and bad could also be cdb and dca, ask which is better, until nothing changes. */
+function turn(t: number[], f: number[], better: (a: number, b: number, c: number, d: number) => boolean) {
+  const side = (p: number, q: number, r: number) => (f[2 * q] - f[2 * p]) * (f[2 * r + 1] - f[2 * p + 1]) - (f[2 * q + 1] - f[2 * p + 1]) * (f[2 * r] - f[2 * p]);
+  // For every pair of corners, where the side between them stands in t, plus one.
+  const n = f.length / 2, at = n < 256 ? new Int32Array(n * n) : new Map<number, number>(), quick = at instanceof Int32Array;
+  const set = (a: number, b: number, k: number) => { if (quick) at[a * n + b] = k; else at.set(a * n + b, k); }, get = (a: number, b: number) => (quick ? at[a * n + b] : at.get(a * n + b) ?? 0);
+  const put = (k: number) => { set(t[k], t[k + 1], k + 1); set(t[k + 1], t[k + 2], k + 2); set(t[k + 2], t[k], k + 3); };
+  for (let k = 0; k < t.length; k += 3) put(k);
+  const todo = Array.from(t, (_, k) => k);
+  for (let turns = 0; todo.length && turns < 12 * t.length; turns++) {
+    const k = todo.pop()!, k0 = k - (k % 3), a = t[k], b = t[k0 + ((k + 1) % 3)], c = t[k0 + ((k + 2) % 3)], o = get(b, a) - 1;
+    if (o < 0) continue;
+    const o0 = o - (o % 3), d = t[o0 + ((o + 2) % 3)], p = side(c, d, a), q = side(c, d, b);
+    // Only if the four corners really surround the new diagonal.
+    if (p * q >= 0 || Math.min(Math.abs(p), Math.abs(q)) < 1e-9 || !better(a, b, c, d)) continue;
+    set(a, b, 0); set(b, a, 0);
+    t[k0] = c; t[k0 + 1] = a; t[k0 + 2] = d; t[o0] = d; t[o0 + 1] = b; t[o0 + 2] = c;
+    put(k0); put(o0);
+    todo.push(k0, k0 + 1, k0 + 2, o0, o0 + 1, o0 + 2);
   }
 }
 
@@ -90,11 +112,11 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
   const v: number[] = [], idx: number[] = [], tiles: number[] = [];
   const ring = (f: number[], y: number) => { const o = v.length / 3; for (let i = 0; i < f.length; i += 2) v.push(f[i], y, f[i + 1]); return o; };
   /** Fill between an outer ring and the rings inside it. */
-  const band = (outer: number[], yo: number, inner: number[][], yi: number, up: boolean) => {
+  const band = (outer: number[], yo: number, inner: number[][], yi: number, up: boolean, run = 0) => {
     const o = ring(outer, yo), flat = outer.slice(), holes: number[] = [];
     for (const h of inner) { holes.push(flat.length / 2); flat.push(...h); ring(h, yi); }
     const t = triangles(flat, holes);
-    if (inner.length) mend(t, flat, outer.length / 2);
+    if (inner.length) { hug(t, flat, outer.length / 2, run, yi - yo); }
     for (let k = 0; k < t.length; k += 3) {
       const [a, b, c] = [t[k], t[k + 1], t[k + 2]];
       const ccw = (flat[2 * b] - flat[2 * a]) * (flat[2 * c + 1] - flat[2 * a + 1]) - (flat[2 * b + 1] - flat[2 * a + 1]) * (flat[2 * c] - flat[2 * a]) > 0;
@@ -240,7 +262,7 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       step = a;
     }
     const y = y0 + lift(d), y1 = y0 + lift(d + step);
-    if (simple) strip(f, y, fromPath(inner[0]), y1); else band(f, y, inner.map(fromPath), y1, true);
+    if (simple) strip(f, y, fromPath(inner[0]), y1); else band(f, y, inner.map(fromPath), y1, true, step);
     if (step > 0.015) row(f, sides(f, step), y, step, y1 - y, last, wide);
     for (const q of inner) if (last) band(fromPath(q), y1, [], 0, true); else todo.push({ p: q, d: d + step, k: k + 1 });
   }
