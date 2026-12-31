@@ -86,7 +86,7 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     const o = ring(outer, yo), h = ring(inner, yi), n = outer.length / 2;
     for (let i = 0; i < n; i++) { const j = (i + 1) % n; idx.push(o + i, h + i, h + j, o + i, h + j, o + j); }
   };
-  interface Side { x: number; z: number; ux: number; uz: number; l: number; a: number; b: number; part: number }
+  interface Side { x: number; z: number; ux: number; uz: number; l: number; a: number; b: number; part: number; /** The sides that a tile of this one could meet, found when first needed. */ near?: Side[] }
   /** The sides of an outline, with how much each loses at its corners on its way up the slope: a hip takes some, a valley gives some. */
   const sides = (f: number[], run: number): Side[] => {
     const n = f.length, dir: number[] = [], out: Side[] = [];
@@ -108,17 +108,28 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
   /** How far a tile at fraction t of a side can go up (1 = the whole row) before it meets the slope from the other side. */
   const climb = (f: number[], list: Side[], i: number, t: number, run: number, most: number): number => {
     const s = list[i], { u0, du } = place(s, t);
+    if (!s.near) {
+      // The ground its tiles can reach, and how far another side's slope can come to meet them there.
+      const D = run * 1.3 + 0.01, A = 1.3 * Math.abs(s.a) + 0.01, B = 1.3 * Math.abs(s.b) + 0.01, x0: number[] = [];
+      for (const u of [-A - B, s.l + A + B]) for (const w of [0, D]) x0.push(s.x + s.ux * u - s.uz * w, s.z + s.uz * u + s.ux * w);
+      const X0 = Math.min(x0[0], x0[2], x0[4], x0[6]) - D, X1 = Math.max(x0[0], x0[2], x0[4], x0[6]) + D, Z0 = Math.min(x0[1], x0[3], x0[5], x0[7]) - D, Z1 = Math.max(x0[1], x0[3], x0[5], x0[7]) + D;
+      s.near = list.filter((q, j) => {
+        // Specks have no slope worth the name, and may point anywhere.
+        if (j === i || q.l < 0.03) return false;
+        // Round an inner corner the two slopes only meet in the valley: neither ends the other.
+        if (s.a < 0 && j === (i || list.length) - 1 || s.b < 0 && j === (i + 1) % list.length) return false;
+        const a = 1.3 * Math.min(0, q.a), b = q.l - 1.3 * Math.min(0, q.b), ax = q.x + q.ux * a, az = q.z + q.uz * a, bx = q.x + q.ux * b, bz = q.z + q.uz * b;
+        return Math.min(ax, bx) < X1 && Math.max(ax, bx) > X0 && Math.min(az, bz) < Z1 && Math.max(az, bz) > Z0;
+      });
+    }
+    const others = s.near;
     const free = (r: number) => {
       const at = u0 + du * r, x = s.x + s.ux * at - s.uz * run * r, z = s.z + s.uz * at + s.ux * run * r, d = run * r - 0.02;
       // Past an inner corner a tile may even start beyond the opposite edge.
       if (d <= 0) return r * run < 0.002 || inRing(f, x, z);
-      for (let j = 0; j < list.length; j++) {
-        // Specks have no slope worth the name, and may point anywhere.
-        if (j === i || list[j].l < 0.03) continue;
-        // Round an inner corner the two slopes only meet in the valley: neither ends the other.
-        if (s.a < 0 && j === (i || list.length) - 1 || s.b < 0 && j === (i + 1) % list.length) continue;
+      for (const q of others) {
         // At an inner corner a slope carries on past the end of its side, up to the valley.
-        const q = list[j], X = x - q.x, Z = z - q.z, h = Z * q.ux - X * q.uz;
+        const X = x - q.x, Z = z - q.z, h = Z * q.ux - X * q.uz;
         if (h >= d || h <= -d) continue;
         const u = X * q.ux + Z * q.uz, a = Math.min(0, q.a) * r - u, b = u - q.l + Math.min(0, q.b) * r, e = a > 0 ? a : b > 0 ? b : 0;
         if (h * h + e * e < d * d) return false;
@@ -231,9 +242,10 @@ function apart(a: Path, b: Path): number {
   if (inside(a, b) || inside(b, a)) return 0;
   let best = Infinity;
   for (const [p, q] of [[a, b], [b, a]]) for (let i = 0; i < p.length; i++) {
-    const s = p[i], t = p[(i + 1) % p.length];
+    const s = p[i], t = p[(i + 1) % p.length], x0 = Math.min(s.X, t.X), x1 = Math.max(s.X, t.X), z0 = Math.min(s.Y, t.Y), z1 = Math.max(s.Y, t.Y);
     for (let j = 0; j < q.length; j++) {
-      const u = q[j], v = q[(j + 1) % q.length];
+      const u = q[j], v = q[(j + 1) % q.length], g = Math.max(x0 - Math.max(u.X, v.X), Math.min(u.X, v.X) - x1, z0 - Math.max(u.Y, v.Y), Math.min(u.Y, v.Y) - z1);
+      if (g > 0 && g * g >= best) continue;
       best = Math.min(best, distSeg2(u.X, u.Y, s.X, s.Y, t.X, t.Y));
       const side = (m: typeof s, n: typeof s, o: typeof s) => (n.X - m.X) * (o.Y - m.Y) - (n.Y - m.Y) * (o.X - m.X);
       if (side(s, t, u) * side(s, t, v) < 0 && side(u, v, s) * side(u, v, t) < 0) return 0;
@@ -254,16 +266,17 @@ const YARD = 0.3;
  * Where eaves meet across a gateway, the yard behind it would disappear under the roof. Pull them
  * back in the yard and the gateway, just enough to keep the way in open to the sky.
  */
-function opened(rims: readonly Rim[], full: Paths): Paths {
+function opened(rims: readonly Rim[], full: Paths, tries = 0): Paths {
   const outer = (p: Paths) => p.filter((q) => area(q) > 0);
   let out = full;
   if (!yards(out).length) return outer(out);
   let a = 0, b = 1;
   for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (yards(eaves(rims, m)).length) b = m; else a = m; }
   if (!a) {
-    // Sharp corners reach a little past the walls, and may be all that closes it.
-    const close = rims.map((e) => ({ ...e, p: e.snug ? toPath(e.snug()) : e.p, snug: undefined }));
-    return rims.some((e) => e.snug) ? opened(close, full) : outer(out);
+    // Sharp corners reach a little past the walls, and may be all that closes it. Or it is the small margin around the walls.
+    if (tries > 1) return outer(out);
+    const close = rims.flatMap((e) => (tries ? offset([e.p], -0.06, jtMiter, 2) : [e.snug ? toPath(e.snug()) : e.p]).map((p) => ({ ...e, p, eave: e.eave + (tries ? 0.06 : 0) })));
+    return opened(close, full, tries + 1);
   }
   const small = eaves(rims, a * 0.75);
   for (let far = 0.3; far < 12 && yards(out).length; far += 0.3) {
@@ -332,10 +345,14 @@ export class Roofs {
         const mine = s.map((i) => list[i][1]).sort((a, b) => before(a.out, b.out) || before(a.p, b.p)), paths = mine.map((e) => e.out);
         yield* make(s.map(name).sort().join('+'), () => (paths.length > 1 ? opened(mine, boolean(ctUnion, paths, [])) : paths));
       } else for (const i of s) {
-        // Each spot belongs to the first room whose eaves reach it. A little overlap hides the seam.
+        // Each spot belongs to the first room whose eaves reach it. A little overlap hides the seam,
         const me = list[i][1], first = near[i].filter((j) => root(j) === root(i) && before(list[j][1].p, me.p) < 0);
-        yield* make(`${name(i)}<${first.map(name).sort().join()}`, () =>
-          first.length ? offset(boolean(ctDifference, [me.out], first.map((j) => list[j][1].out).sort(before)), 0.03, jtMiter, 2) : [me.out]);
+        yield* make(`${name(i)}<${first.map(name).sort().join()}`, () => {
+          if (!first.length) return [me.out];
+          // but nowhere past the eaves, or a narrow way into a yard would close again.
+          const others = first.map((j) => list[j][1].out).sort(before);
+          return boolean(ctIntersection, offset(boolean(ctDifference, [me.out], others), 0.03, jtMiter, 2), [me.out, ...others]);
+        });
       }
     }
     this.made = made;

@@ -89,6 +89,15 @@ Windows and doors, saving, undo and moving survived. Now in `app8.breaker.test.t
 - A narrow arm lost its roof near a yard with a slit (the search remembered its whole window as open, holes included).
 - A yard was roofed over when a second house overlapped beside its gateway: sharp roof corners reached across. Roofs are cut back to the walls there.
 
+### Whole-app review (eleventh review)
+Moving, windows and doors, saving, undo and touch survived. Now in `app9.breaker.test.ts`:
+- Small edits took 21-65 ms on boards where a wall leaves a slit of 12-24 cm: the third time that ground which "looks closed but is not" was slow. Two attempts:
+  1. Trace such ground with thicker walls so that it always closes. Dropped: it roofed slits that are open, left narrow waists bare and broke three older tests.
+  2. Kept: the 10 cm grid now marks the cells it is not sure of. Any way it misses must run through those, so only these few spots are looked at exactly. If one leads outdoors the ground is an open yard, if it leads to another area both are one room. This replaced the search for "lost" places. Worst small edit on random boards of 199 walls: 64 ms before, about 11 ms now.
+- The same loops had neither a roof nor plants. A loop with a slit is now an open yard with grass.
+- A yard was roofed over if its house belonged to a building of more than six rooms (parts of a big roof overlap by 3 cm, which closed the gateway).
+- Found on the way: a fallback compared how many walls there were instead of which; a way in only 17 cm wide was still roofed over.
+
 ## Next
 Whole-app review again until it finds nothing, then the fresh-copy check twice in a row.
 
