@@ -50,6 +50,8 @@ function moved(w: Wall, k: number[], dx: number, dz: number): Pt[] {
 
 /** A wall that crosses another and ends within this distance of it counts as joined to it. */
 const TAIL = 1.5;
+/** Further along, such crossings give way a little, so that a pull fades out instead of running through a whole town. */
+const GIVE = 0.3;
 
 function close(a: Wall, b: Wall): boolean {
   const box = (w: Wall) => { let q = boxes.get(w); if (!q) { const x = w.pts.map((p) => p[0]), z = w.pts.map((p) => p[1]); boxes.set(w, (q = [Math.min(...x), Math.max(...x), Math.min(...z), Math.max(...z)])); } return q; };
@@ -169,6 +171,11 @@ export function dragWall(doc: Doc, id: number, s: number, dx: number, dz: number
           const out = Math.max(0, u * t.ux + v * t.uz - (t.tail - 0.5));
           u = t.ux * out; v = t.uz * out;
         }
+        else if (t.tail > JOINED && by !== w) {
+          // Less than the tail that is left, so the two still cross.
+          const l = len(u, v), k = l ? Math.max(0, 1 - Math.min(GIVE, t.tail / 2) / l) : 0;
+          u *= k; v *= k;
+        }
         if (len(u, v) < 5e-4) continue;
         done.add(`${o.id}:${end}`); hit = true;
         e ??= o.pts.map((p) => [p[0], p[1]] as Pt);
@@ -235,11 +242,11 @@ export function dragWall(doc: Doc, id: number, s: number, dx: number, dz: number
     let now = new Set(openOpenings(next).map((o) => o.id));
     for (const { id: it } of was) {
       if (now.has(it)) continue;
-      const ref = next.openings.find((o) => o.id === it)!, there = findRoom(next, ref.wall, ref.s, ref.kind, it);
+      const ref = next.openings.find((o) => o.id === it)!, there = findRoom({ ...next, openings: next.openings.filter((o) => first.has(o.id)) }, ref.wall, ref.s, ref.kind, it);
       if (!there) continue;
       const moved = { ...next, openings: next.openings.map((o) => (o === ref ? there : o)) }, open = new Set(openOpenings(moved).map((o) => o.id));
-      // Never at the cost of another one.
-      if ([...now].every((o) => open.has(o))) { next = moved; now = open; }
+      // Never at the cost of another one that was open.
+      if ([...now].every((o) => open.has(o) || !first.has(o))) { next = moved; now = open; }
     }
   }
   return next;

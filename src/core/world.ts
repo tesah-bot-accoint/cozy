@@ -603,7 +603,7 @@ function stripOutline(run: Seg[]): number[] {
       left.push(s.ax + px, s.az + pz); ring.push(s.ax - px, s.az - pz);
     } else {
       const cos = ex * dx + ez * dz;
-      if (cos < 0.99999) {
+      if (cos < 0.99999999) {
         // Mitre on the inside of the bend, a tiny arc on the outside.
         const mx = ex + dx, mz = ez + dz, ml = len(mx, mz), ux = -mz / ml, uz = mx / ml, inner = (2 * HALF) / ml;
         const k = ex * dz - ez * dx > 0 ? 1 : -1, ins = k > 0 ? left : ring, outs = k > 0 ? ring : left;

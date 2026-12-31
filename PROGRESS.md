@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); everything else passes | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | twelfth review fixed, in review 13 | 8 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | nothing found in review 12, in review 13 | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | nothing found in review 12, in review 13 | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | nothing found in review 12, in review 13 | 1 | `tests/save.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); other findings of review 13 fixed, in review 14 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | thirteenth review fixed, in review 14 | 8 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | nothing found in reviews 12 and 13, in review 14 | 3 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | nothing found in reviews 12 and 13, in review 14 | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | thirteenth review fixed, in review 14 | 1 | `tests/save.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -107,14 +107,25 @@ Stones, coverage, openings, plants, saving, undo, touch and step-by-step buildin
   Tried: remember rooms that no changed wall is close to; remember each spot looked at in a slit; keep a scan if the rooms near it look the same; no second trace of a room's outline; split big roofs per room at 1, 3 or 6 rooms (no difference, so the last one was dropped).
 - Pitfall: copies of a room shared one variable for the extra walls, so building step by step differed from building at once. Each copy now works out its own.
 
+### Whole-app review (thirteenth review)
+Windows and doors, plants: nothing found. Now in `app11.breaker.test.ts` (scenes in `tests/data/gaps.json`):
+- Reloading could give a tiny house another roof (18 of 40,000 random cases). When the grid sees no wall beside a tiny room, the room was remembered without noting which walls were used, so an old outline came back. Fixed.
+- Where several joints meet, a gap in the wall face reached 6.9% of the average stone height. Joints are now 5.5 mm instead of 9.5 mm. The reviewer's own check, set to the strict 5%, finds nothing in 1,060 random scenes. Fixed.
+- At bends under a quarter of a degree stones stood up to 4.3 mm out of the wall. Fixed.
+- Pulling one wall in a grid of streets moved 187 of 200 walls, up to 12 m away. Walls that only cross a moved wall now give way a little, so the pull fades out: 14 walls. Fixed.
+- That brought out an older fault: a door that had to slide looked for room around doors that had only just come back. Those now wait. Fixed.
+- Speed on more kinds of dense boards: see Open issue.
+
 ## Next
-Review 13, fix what it finds, then the fresh-copy check twice in a row.
+Review 14, fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:
 1. Small edits among 200 loose, tangled walls: 9 to 15 of 60 tried take 16-28 ms. They change one room of 90-290 m2 with 60-100 corners, whose outline and roof are then made anew. The time is spread over many stages, so no single fix is left; it would take a roof that is updated piece by piece.
 2. Very large single edits, from roughly 20 m of round wall or 30 m of straight wall drawn in one go: 30-66 ms in total.
-In both cases the app spreads the work over frames in slices of about 5 ms, and the longest single step measured is 4.5 ms, so drawing does not stutter.
+3. Moving a wall that many others are joined to: about 28 ms in a grid of streets (180 ms before the pull faded out), up to 140 ms among 200 walls tangled in 24 x 24 m.
+4. 200 overlapping circles: 20-65 ms for erasing, moving or drawing.
+The app spreads the work over frames in slices of about 5 ms. In cases 1 and 2 the longest single step measured is 4.5 ms; in case 3 one slice took up to 20 ms, which can drop a frame.
 Timings on the test machine vary by up to 2x from moment to moment, so other speed tests can fail there now and then.
 
 ## Choices made

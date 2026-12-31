@@ -335,13 +335,15 @@ export class Rooms {
     around.sort(order);
     for (const s of around) by.add(s.w);
     const at = this.spot(m);
-    let room = this.look(around, at, seenWalls);
+    let room = this.look(around, at, seenWalls), used = around;
     if (!room) {
       // Walls along a narrow passage have no cells beside them. Then take all that are close.
       yield;
       const boxes = m.map(([t, l]) => this.reach(t, l)), had = new Set(around), more = [...all.values()].filter((s) => had.has(s) || boxes.some((b) => toBox(b, s) < SEAL + 0.5)).sort(order);
       room = more.length > around.length ? this.look(more, at, seenWalls) : null;
       if (!room) return [];
+      used = more;
+      for (const s of used) by.add(s.w);
     }
     if (!room.raw) return [room];
     // Each of the next parts can take a while in a big room.
@@ -356,10 +358,10 @@ export class Rooms {
       }
     }
     for (const t of room.needs) for (const s of near(t)) all.set(s.uid, s);
-    const known = new Set(around), more = [...all.values()].filter((s) => !known.has(s) && (inRing(room.raw!, s.ax, s.az) || inRing(room.raw!, s.bx, s.bz)));
+    const known = new Set(used), more = [...all.values()].filter((s) => !known.has(s) && (inRing(room.raw!, s.ax, s.az) || inRing(room.raw!, s.bx, s.bz)));
     more.sort(order);
     // The same outline, but cut back to other walls, is another room. Kept beside the first, so that both are remembered.
-    const key = `${around.map((s) => s.uid).join()}+${more.map((s) => s.uid).join()}+${at.join()}`;
+    const key = `${used.map((s) => s.uid).join()}+${more.map((s) => s.uid).join()}+${at.join()}`;
     let full = (seenWalls.get(key) ?? this.byWalls.get(key))?.[0];
     if (!full) { yield; full = trimmed({ ...room, id: this.nextId++ }, more); }
     seenWalls.set(key, [full]);
