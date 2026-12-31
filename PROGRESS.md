@@ -202,7 +202,7 @@ Stones, roofs, openings, plants, saving and undo: nothing found (2,267 random sc
 ### Whole-app review (twenty-fifth review)
 Stones, plants, saving and undo: nothing found (1,430 sloppy scenes). Now in `tests/app19.breaker.test.ts` and `e2e/openings.spec.ts`, seen to fail first:
 - A loop drawn in one stroke whose end runs past its own beginning (a P, or a square with crossing ends) came open when a side was pulled, and the roof went (up to 95 of 100 with a pull of 1.5 m). Walls crossing other walls were held together, a wall crossing itself was not. Now its end stays across, straight, with as much sticking out as before. None of 4,200 P shapes and squares and none of 4,800 random pulls open now. Fixed.
-  My first two versions were wrong: one put the pulled wall's own end back, the other made the end jump by 1.5 m when a side slid far along itself. Found by a test and by pulling in steps of 2 cm. Still possible in tiny tangled scribbles: 4 jumps in some 40,000 steps.
+  My first two versions were wrong: one put the pulled wall's own end back, the other made the end jump by 1.5 m when a side slid far along itself. Found by a test and by pulling in steps of 2 cm. Still possible in tiny tangled scribbles: 4 jumps in 101,475 steps.
 - Near a corner a door lands beside the click. A second click on the same spot then cut another door instead of taking the first away (1 click in 6 at random spots). Fixed.
 - Hairlines of light beside doors and windows: frames were 12 mm smaller than their holes. Now they reach 1 cm into the stone. Fixed.
 - Not fixed, cosmetic: jumbled tiles where many rooms overlap or on narrow star points; vertical joints look dotted at flat angles on screens with 1x pixels.
