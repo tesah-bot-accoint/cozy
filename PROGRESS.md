@@ -56,6 +56,9 @@ Round 1: a save holds every step as a difference. The browser keeps the scene by
 Found five problems, now in `app.breaker.test.ts` and `e2e/save.spec.ts`: undo or Escape in the middle of a drag could crash the engine and leave a stale scene (replaced stones were queued for building again); a door also cut the wall next door if that stood closer than 0.7 m; a save with a zero-length wall stopped the app from starting; with 280 openings some edits took over 16 ms; a bricked-up door could come back and push out a newer window.
 All fixed. Undo during a drag now only lets go of the drag. A new opening replaces a bricked-up one in the same place.
 
+### Whole-app review (fourth review)
+Found five more, now in `app2.breaker.test.ts` with random sweeps: about 1 in 1500 slanted houses got no roof (the spot used to look up a room lay right on its edge; now the deepest spot is used); an opening beside a slanting junction tore a hole in the other wall (the part of a shared stone behind the hole was dropped); a door near a corner vanished when another side moved (it now moves over to the nearest place with room); an annex came loose after several moves; a dividing wall that sticks out on both sides opened the room when slid lengthwise.
+
 ## Next
 Whole-app review again until it finds nothing, then the fresh-copy check twice in a row.
 

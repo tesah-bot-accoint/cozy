@@ -528,8 +528,9 @@ function cutOpening(parts: Part[], o: Opening): Part[] {
     let hit = cutRegion(cutRegion(rings, o.x + o.tx * e, o.z + o.tz * e, o.tx, o.tz), o.x - o.tx * e, o.z - o.tz * e, -o.tx, -o.tz);
     hit = cutRegion(cutRegion(hit, o.x - o.tz * D, o.z + o.tx * D, -o.tz, o.tx), o.x + o.tz * D, o.z - o.tx * D, o.tz, -o.tx);
     if (!hit.length) { out.push(p); continue; }
-    for (const side of [-1, 1]) {
-      const rest = beyond(rings, side).flatMap((q) => clean(q) ?? []);
+    // What stays: beyond either side edge, and whatever of this stone lies in another wall's body behind the hole.
+    const strip = cutRegion(cutRegion(rings, o.x + o.tx * e, o.z + o.tz * e, o.tx, o.tz, 2), o.x - o.tx * e, o.z - o.tz * e, -o.tx, -o.tz, 2), across = (side: number) => cutRegion(strip, o.x - o.tz * D * side, o.z + o.tx * D * side, o.tz * side, -o.tx * side, 2);
+    for (const rest of [beyond(rings, -1), beyond(rings, 1), across(-1), across(1)].map((r) => r.flatMap((q) => clean(q) ?? []))) {
       for (const q of rest) if (ringArea(q.p) > 0) out.push({ outer: q.p, holes: rest.filter((h) => ringArea(h.p) < 0 && inRing(q.p, h.p[0], h.p[1])).map((h) => h.p), tags: [q.t, ...rest.filter((h) => ringArea(h.p) < 0 && inRing(q.p, h.p[0], h.p[1])).map((h) => h.t)] });
     }
   }

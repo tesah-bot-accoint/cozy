@@ -17,7 +17,31 @@ const MIN_CELLS = 5, MIN_AREA = 0.02;
 /** Up to this many cells it is not worth searching far and wide for an outline that was not found nearby. */
 const POCKET = 20;
 
-interface Raster { label: Uint16Array; n: number; /** Cells per label. */ size: number[] }
+interface Raster { label: Uint16Array; n: number; /** Cells per label. */ size: number[]; /** Per label, how deep its deepest cell lies and which one that is. */ deep?: [number, number][] }
+const DEPTH = new Int32Array(N * N);
+function deepest({ label, n }: Raster): [number, number][] {
+  // Distance to the nearest wall cell, in steps (straight 5, diagonal 7), swept there and back.
+  const D = DEPTH, best = Array.from({ length: n }, (): [number, number] => [-1, 0]);
+  for (let k = 0; k < N * N; k++) {
+    if (!label[k]) { D[k] = 0; continue; }
+    const j = k % N;
+    let d = 9999;
+    if (j) d = Math.min(d, D[k - 1] + 5);
+    if (k >= N) { d = Math.min(d, D[k - N] + 5); if (j) d = Math.min(d, D[k - N - 1] + 7); if (j < N - 1) d = Math.min(d, D[k - N + 1] + 7); }
+    D[k] = d;
+  }
+  for (let k = N * N - 1; k >= 0; k--) {
+    if (!label[k]) continue;
+    const j = k % N;
+    let d = D[k];
+    if (j < N - 1) d = Math.min(d, D[k + 1] + 5);
+    if (k < N * (N - 1)) { d = Math.min(d, D[k + N] + 5); if (j) d = Math.min(d, D[k + N - 1] + 7); if (j < N - 1) d = Math.min(d, D[k + N + 1] + 7); }
+    D[k] = d;
+    const b = best[label[k] - 1];
+    if (d >= b[0]) { b[0] = d; b[1] = k; }
+  }
+  return best;
+}
 const STACK = new Int32Array(N * N);
 const EMPTY: Raster = { label: new Uint16Array(N * N).fill(1), n: 1, size: [N * N] };
 
@@ -133,7 +157,7 @@ export class Rooms {
     // The grid can see two rooms where walls almost touch but the exact outline is one, so that
     // neither half knows enough walls. Look again at all of those together, then at everything.
     for (const wide of [false, true]) for (let i = 0; i < lost.length; i++) {
-      const m = lost[i], at = this.spot(m[0]);
+      const m = lost[i], at = this.spot(m);
       let room = list.find((r) => inRing(r.floor, at[0], at[1])) ?? null;
       if (!room) {
         const all = new Map<number, SegLike>(), tiles = wide ? this.raster.flatMap((r, t) => (r === EMPTY ? [] : [t])) : lost.flat().map((q) => q[0]);
@@ -174,7 +198,7 @@ export class Rooms {
       if (hit) around.push(s);
     }
     around.sort(order);
-    const at = this.spot(m[0]);
+    const at = this.spot(m);
     return this.look(around, at, seenWalls) ?? this.look([...all.values()].sort(order), at, seenWalls);
   }
 
@@ -188,10 +212,14 @@ export class Rooms {
     return room;
   }
 
-  /** The middle of some grid cell with this label. */
-  private spot([t, l]: [number, number]): [number, number] {
-    const k = this.raster[t].label.indexOf(l + 1);
-    return [Math.floor(t / NT) * TILE - GRID_HALF + (Math.floor(k / N) + 0.5) * CELL, (t % NT) * TILE - GRID_HALF + ((k % N) + 0.5) * CELL];
+  /** The middle of the grid cell furthest from any wall: near the edge, grid and outline can disagree. */
+  private spot(m: [number, number][]): [number, number] {
+    let best = -1, tile = 0, cell = 0;
+    for (const [t, l] of m) {
+      const r = this.raster[t], [d, k] = (r.deep ??= deepest(r))[l];
+      if (d > best) { best = d; tile = t; cell = k; }
+    }
+    return [Math.floor(tile / NT) * TILE - GRID_HALF + (Math.floor(cell / N) + 0.5) * CELL, (tile % NT) * TILE - GRID_HALF + ((cell % N) + 0.5) * CELL];
   }
 }
 

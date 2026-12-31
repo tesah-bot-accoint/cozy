@@ -168,7 +168,7 @@ const memo = { walls: new Set<Wall>(), fits: new Map<OpeningRef, Fit>() };
 export const tooClose = (w: Wall, a: OpeningRef | Opening, b: OpeningRef | Opening) => apart(w, a.s, b.s) < (SHAPES[a.kind].width + SHAPES[b.kind].width) / 2 + PIER;
 
 /** The closest place to s on this wall where an opening fits, or null. */
-export function findRoom(doc: Doc, wall: number, s: number, kind: OpeningKind): OpeningRef | null {
+export function findRoom(doc: Doc, wall: number, s: number, kind: OpeningKind, id = doc.nextId): OpeningRef | null {
   const w = doc.walls.find((q) => q.id === wall);
   if (!w || !Number.isFinite(s)) return null;
   const mates = openOpenings(doc).filter((o) => o.wall === wall), { width } = SHAPES[kind];
@@ -176,8 +176,8 @@ export function findRoom(doc: Doc, wall: number, s: number, kind: OpeningKind): 
     // Round first: what is checked must be exactly what is stored.
     const total = track(w).total, e = Math.round((w.closed ? ((at % total) + total) % total : at) * 1000) / 1000;
     if (mates.some((o) => apart(w, o.s, e) < (o.width + width) / 2 + PIER)) continue;
-    const o = fit(doc, w, e, kind, doc.nextId);
-    if (o) return { id: doc.nextId, wall, s: o.s, kind };
+    const o = fit(doc, w, e, kind, id);
+    if (o) return { id, wall, s: o.s, kind };
   }
   return null;
 }

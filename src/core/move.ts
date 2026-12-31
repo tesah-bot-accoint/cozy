@@ -2,6 +2,7 @@
 import { WORLD_RADIUS } from './constants.ts';
 import type { Doc, Pt, Wall } from './doc.ts';
 import { len, nearestOnPath, pathLength } from './geom.ts';
+import { findRoom, openOpenings } from './openings.ts';
 
 /** Ends closer than this to another wall count as joined to it. */
 const JOINED = 0.06;
@@ -62,7 +63,6 @@ function meet(a: Pt, b: Pt, c: Pt, d: Pt): [number, number] | null {
   const t = ((c[0] - a[0]) * sz - (c[1] - a[1]) * sx) / k, u = ((c[0] - a[0]) * rz - (c[1] - a[1]) * rx) / k;
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [t, u] : null;
 }
-const crosses = (p: Pt[], o: Wall) => p.some((a, i) => i + 1 < p.length && o.pts.some((c, j) => (o.closed || j + 1 < o.pts.length) && meet(a, p[i + 1], c, o.pts[(j + 1) % o.pts.length])));
 
 interface Touch { /** Where on the other wall. */ s: number; x: number; z: number; /** How much wall is left after it, and which way that points. */ tail: number; ux: number; uz: number }
 /** Where the end of an open wall leans on another wall, or crosses it closest to that end. */
@@ -75,7 +75,10 @@ function touch(o: Wall, end: number, by: Wall): Touch | null {
     const a = o.pts[i], b = o.pts[i + step], l = len(b[0] - a[0], b[1] - a[1]);
     let best: Touch | null = null, at = 0;
     for (let j = 0; j < (by.closed ? n : n - 1); j++) {
-      const c = by.pts[j], d = by.pts[(j + 1) % n], m = meet(a, b, c, d), k = len(d[0] - c[0], d[1] - c[1]);
+      const c = by.pts[j], d = by.pts[(j + 1) % n], k = len(d[0] - c[0], d[1] - c[1]);
+      let m = meet(a, b, c, d);
+      // If the other wall only just reaches this one, it is the one that leans, not this.
+      if (m && !by.closed && ((j === 0 && m[1] * k < JOINED) || (j === n - 2 && (1 - m[1]) * k < JOINED))) m = null;
       if (m && (!best || past + m[0] * l < best.tail)) best = { s: at + m[1] * k, x: a[0] + (b[0] - a[0]) * m[0], z: a[1] + (b[1] - a[1]) * m[0], tail: past + m[0] * l, ux: (a[0] - b[0]) / l, uz: (a[1] - b[1]) / l };
       at += k;
     }
@@ -165,15 +168,17 @@ export function dragWall(doc: Doc, id: number, s: number, dx: number, dz: number
 
   // Its own ends stay on the walls they lean against.
   if (!w.closed) for (const end of [0, pts.length - 1]) for (const o of doc.walls) {
-    if (o.id === id || changed.has(o.id) || !close(o, w)) continue;
-    const t = touch(w, end, o);
+    if (o.id === id || !close(o, w)) continue;
+    const t = touch(w, end, o), at = changed.get(o.id) ?? o.pts;
     if (!t || t.tail > TAIL) continue;
     if (t.tail > JOINED) {
-      if (crosses(pts, o)) continue;
-      const [u, v] = shift(w, pts, end ? pathLength(w.pts) - t.tail : t.tail), q = nearestOnPath(o.pts, o.closed, t.x + u, t.z + v);
+      const n = touch({ ...w, pts }, end, { ...o, pts: at });
+      const [u, v] = shift(w, pts, end ? pathLength(w.pts) - t.tail : t.tail), q = nearestOnPath(at, o.closed, t.x + u, t.z + v);
+      // Still crossing it at this end? (The other end may cross the same wall.)
+      if (n && len(n.x - q.x, n.z - q.z) < 1) continue;
       pts[end] = inside(q.x + t.ux * t.tail, q.z + t.uz * t.tail);
     } else {
-      const q = nearestOnPath(o.pts, o.closed, pts[end][0], pts[end][1]);
+      const q = nearestOnPath(at, o.closed, pts[end][0], pts[end][1]);
       pts[end] = [round(q.x), round(q.z)];
     }
     break;
@@ -205,5 +210,19 @@ export function dragWall(doc: Doc, id: number, s: number, dx: number, dz: number
     const q = nearestOnPath(walls[i].pts, old.closed, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
     return Math.abs(q.s - o.s) < 5e-4 ? o : { ...o, s: Math.round(q.s * 1000) / 1000 };
   });
-  return { ...doc, walls, openings };
+  let next: Doc = { ...doc, walls, openings };
+  // One that no longer fits where it was moves over to the nearest place that does.
+  if (openings.length) {
+    const was = openOpenings(doc);
+    let now = new Set(openOpenings(next).map((o) => o.id));
+    for (const { id: it } of was) {
+      if (now.has(it)) continue;
+      const ref = next.openings.find((o) => o.id === it)!, there = findRoom(next, ref.wall, ref.s, ref.kind, it);
+      if (!there) continue;
+      const moved = { ...next, openings: next.openings.map((o) => (o === ref ? there : o)) }, open = new Set(openOpenings(moved).map((o) => o.id));
+      // Never at the cost of another one.
+      if ([...now].every((o) => open.has(o))) { next = moved; now = open; }
+    }
+  }
+  return next;
 }
