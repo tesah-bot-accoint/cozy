@@ -12,6 +12,7 @@ button:focus-visible { outline: 3px solid #d99a4e; outline-offset: 1px; }
 button[aria-pressed="true"] { background: var(--plum); color: #fff; }
 button:disabled { opacity: 0.35; cursor: default; }
 #evening { margin-right: 6px; }
-#hint { position: fixed; left: 50%; bottom: 82px; transform: translateX(-50%); margin: 0; padding: 5px 14px; border-radius: 99px; background: #fbf5eed9; pointer-events: none; text-align: center; max-width: calc(100vw - 24px); }
-@media (max-width: 620px) { button { padding: 8px 7px; } #actions { left: 8px; right: 8px; top: 8px; justify-content: space-between; flex-wrap: wrap; } #extras { left: 8px; } }
+#hint { position: fixed; width: max-content; left: 50%; bottom: 82px; transform: translateX(-50%); margin: 0; padding: 5px 14px; border-radius: 18px; background: #fbf5eed9; pointer-events: none; text-align: center; max-width: min(620px, calc(100vw - 24px)); }
+@media (max-width: 620px) { button { padding: 8px 7px; } #actions { left: 8px; right: 8px; top: 8px; justify-content: center; flex-wrap: wrap; } #extras { left: 8px; } }
 @media (max-width: 400px) { button { padding: 8px 5px; font-size: 14px; } }
+@media (max-height: 480px) { #extras { display: grid; grid-template-columns: 1fr 1fr; left: 8px; } #extras button { padding: 7px 8px; } #tools { bottom: 8px; } #hint { bottom: 62px; } }

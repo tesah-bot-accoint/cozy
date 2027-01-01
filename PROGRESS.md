@@ -10,11 +10,11 @@ Read this first, then continue from the first feature that is not DONE.
 | 4 | Plants | DONE (nothing found in reviews 12 to 31) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
 | 5 | Save and undo | DONE (review 27 found a roof that differed after reloading, fixed; nothing found in reviews 28 to 31) | 6 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
 | 6 | Lift roofs (asked for by the user) | built, in review 32 | 1 | `e2e/lift.spec.ts` |
-| 7 | Paths and brick roads (asked for) | not started | 0 | |
-| 8 | Lamps (asked for) | not started | 0 | |
-| 9 | More vegetation: trees, bushes (asked for) | not started | 0 | |
-| 10 | Animals (asked for) | not started | 0 | |
-| 11 | People (asked for) | not started | 0 | |
+| 7 | Paths and brick roads (asked for) | built, in review 32 | 1 | `tests/lanes.test.ts`, `e2e/lanes.spec.ts` |
+| 8 | Lamps and evening (asked for) | built, in review 32 | 1 | `tests/things.test.ts`, `e2e/things.spec.ts` |
+| 9 | More vegetation: trees, bushes, flower beds (asked for) | built, not reviewed yet | 1 | `tests/greens.test.ts`, `tests/things.test.ts`, `e2e/greens.spec.ts` |
+| 10 | Animals (asked for) | built, not reviewed yet | 1 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
+| 11 | People (asked for) | built, not reviewed yet | 1 | the same as 10 |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -255,6 +255,26 @@ Roofs, plants, saving and undo: nothing found (1,246 random sessions through the
 Walls, moving, doors, windows, plants and saving held up. One problem: where a corner sticks out 0.3 to 0.8 m, which happens in a third of houses drawn in four loose strokes, the roof made a tiny wing of its own, smaller than its tiles, and these stood up crumpled. Now in `app25.breaker.test.ts`.
 Round 32: tried only shortening tiles more; that left bare patches, or moved the trouble. What works: the eaves lead out to such a corner in a slant line, and tiles at the end of a slope are fitted to the finished roof: laid over the ridge, cut lengthwise, or shortened. On 400 houses that no test uses, untidy roofs went from 137 to 2. Costs 0.05 ms per roof.
 
+### Whole-app review (thirty-second review: lift roofs, roads, lamps, evening)
+No crash and nothing lost. Found, each now in `tests/app26.breaker.test.ts` or `e2e/breaker32.spec.ts`:
+- Brick roads turned into a brown strip from afar. Cause: `polygonOffset` on the ground under them, which grows with the slant. Taken out; the ground lies a few millimetres up instead.
+- A click with a shaky hand added a second lamp instead of taking one away: these tools now allow the same 18 pixels as Build.
+- With the roofs on, a row, a moved lamp or a path could end up unseen under or behind a roof. Now nothing is put there, and a note says why.
+- Rows dragged past the edge of the board piled up there, and roads got a hook along it. Both stop at the edge. A row drawn twice stays one row.
+- Hints were squeezed on phones (wider now), and lamp light went through walls (it stops at them now).
+- On crooked houses some tiles stood up beside ridges. Cause: only tiles cut short by a ridge were checked, and only against later rows. Now all near a ridge are, against the whole roof: 92 tiles down to 14 in 300 houses, and those 14 by less than a centimetre over the limit.
+Tried for the last one: a stricter limit (0.11 instead of 0.14 m). It left a bare patch on a house in review 31's test, so back to 0.14.
+One of my tests took over 20 seconds per kind of thing because it checked every blade of grass by itself; it now checks the smallest distance once.
+
+### 7 to 11. Roads, lamps, greenery, animals, people
+Round 1 of each, tests first and seen to fail.
+Roads: bricks and stones lie on fixed patterns across the board, and a road only decides which are there. So roads that cross or overlap can never have bricks on top of each other.
+Lamps, trees and so on are one list of things in the scene, with one set of tests that runs for every kind. Lamp light is painted on, since real lights would be slow.
+Greenery: `World` works out a size for each, so that no crown touches a wall, and puts it in a pot when it has a roof over it.
+Animals and people: a walk is a pure function of the scene and the time. Each walks in straight lines from home to a few places and back, and stays on its own side of the line half way to its neighbours, so nobody can meet or walk through a wall.
+Three positions in my own new browser tests were wrong (clicks that landed on a button or behind a roof); moved before the tests first passed.
+The longer bar lay over the top buttons on a low sideways phone: two columns there, and a new test for five screen sizes (`e2e/phone.spec.ts`).
+
 ### Known gaps closed
 The Lift roofs button takes all roofs off for a look and for building inside. From a low camera, ends that look joined now are joined (`low-camera.test.ts`). Joints no longer break into dots and stones no longer look mottled from afar.
 Lift roofs first stood in the bottom bar; that covered ground to build on and a wall test failed, so it moved to the top bar.
@@ -312,3 +332,12 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 - Ends join by how close they look on the screen (16 pixels), up to 2.5 m apart.
 - A corner that sticks out less than 0.85 m gets slanted eaves in place of its own little roof wing.
 - New features go in this order: paths and brick roads, lamps, trees and bushes, animals, people.
+- Where roads cross, brick wins over stepping stones. A road through a house is its floor; grass does not grow on roads.
+- Moving a road by its end stretches it, anywhere else slides it. Clear takes everything.
+- The new tools stand in a bar on the left. Clicking a thing with its own tool takes it away again.
+- Evening is only a way of looking, like Lift roofs: not saved and not undone.
+- A wall, road or anything else may be built over a thing: that thing gives way and comes back when there is room again.
+- Trees and bushes do not grow through roofs: indoors they are small, in a pot. Next to a wall they stay small.
+- One Animal button: each press brings the next one (cat, dog, hen, sheep, rabbit).
+- Animals and people stay within 3.4 m of where they were put and never open doors. What they do is not saved, only where they live. They stand still for those who asked their computer for less motion.
+- With the roofs on, nothing can be put under or behind them. A moved thing waits at the last spot in sight.

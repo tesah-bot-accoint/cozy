@@ -241,7 +241,7 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     });
     return [low, top];
   };
-  const row = (f: number[], list: Side[], y: number, fullRun: number, fullRise: number, last: boolean, wide: boolean, from: number) => {
+  const row = (f: number[], list: Side[], y: number, fullRun: number, fullRise: number, last: boolean, wide: boolean) => {
     list.forEach(({ x, z, ux, uz, l, a, b, part }, i) => {
       if (l < 0.05) return;
       const run = fullRun * part, rise = fullRise * part, top = l - a - b, low = l - Math.min(0, a) - Math.min(0, b), k = Math.max(1, Math.round(low / 0.36));
@@ -254,8 +254,8 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
         if (!wide) for (const e of [0, k]) if (e === q || e === q + 1) free = Math.min(free, climb(f, list, i, Math.abs(e - 0.1) / k, run, most) + EDGE);
         if (free < 0.02) continue;
         const hi = Math.min(most, free + 0.03 / run);
-        // One that rises less than that cannot stand out further either.
-        if (free < most && hi * rise > PROUD) check.push(tiles.length, from);
+        // One that hardly rises cannot stand out far either.
+        if (!wide && (hi - lo) * rise > 0.1) check.push(tiles.length);
         const mid = (lo + hi) / 2, long = hi - lo, at = u0 + du * mid;
         tiles.push(
           x + ux * at - uz * run * mid, y + rise * mid, z + uz * at + ux * run * mid, ux, uz,
@@ -310,23 +310,22 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       step = a;
     }
     const y = y0 + lift(d), y1 = y0 + lift(d + step);
-    const from = idx.length;
     if (simple) strip(f, y, fromPath(inner[0]), y1); else band(f, y, inner.map(fromPath), y1, true);
-    if (step > 0.015) row(f, sides(f, step), y, step, y1 - y, last, wide, from);
+    if (step > 0.015) row(f, sides(f, step), y, step, y1 - y, last, wide);
     for (const q of inner) if (last) band(fromPath(q), y1, [], 0, true); else todo.push({ p: q, d: d + step, k: k + 1 });
   }
   // Shorten those whose upper corners stand out over what lies behind the slope.
   const box = new Float32Array(check.length ? (idx.length / 3) * 4 : 0);
-  for (let t = check[1], o = (t / 3) * 4; o < box.length; t += 3) {
+  for (let t = 0, o = 0; o < box.length; t += 3) {
     const a = 3 * idx[t], b = 3 * idx[t + 1], c = 3 * idx[t + 2];
     box[o++] = Math.min(v[a], v[b], v[c]); box[o++] = Math.max(v[a], v[b], v[c]); box[o++] = Math.min(v[a + 2], v[b + 2], v[c + 2]); box[o++] = Math.max(v[a + 2], v[b + 2], v[c + 2]);
   }
-  for (let c = 0; c < check.length; c += 2) {
-    if (c % 32 === 0) yield;
+  for (let c = 0; c < check.length; c++) {
+    if (c % 16 === 0) yield;
     const k = check[c], x = tiles[k], y = tiles[k + 1], z = tiles[k + 2], ux = tiles[k + 3], uz = tiles[k + 4], vx = tiles[k + 5], vy = tiles[k + 6], vz = tiles[k + 7], w = tiles[k + 8];
     // Its foot does not matter.
     const mx = x + vx * 0.12, mz = z + vz * 0.12, R = len(vx, vz) * 0.38 + w / 2, near: number[] = [];
-    for (let t = check[c + 1], o = t / 3 * 4; t < idx.length; t += 3, o += 4) if (box[o] < mx + R && box[o + 1] > mx - R && box[o + 2] < mz + R && box[o + 3] > mz - R) near.push(3 * idx[t], 3 * idx[t + 1], 3 * idx[t + 2]);
+    for (let t = 0, o = 0; t < idx.length; t += 3, o += 4) if (box[o] < mx + R && box[o + 1] > mx - R && box[o + 2] < mz + R && box[o + 3] > mz - R) near.push(3 * idx[t], 3 * idx[t + 1], 3 * idx[t + 2]);
     const height = (px: number, pz: number) => {
       let top = -Infinity;
       for (let t = 0; t < near.length; t += 3) {
@@ -340,7 +339,8 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     const WHOLE_TILE = 2;
     const fit = (at: number, x: number, z: number, w: number, often: number) => {
       const out = (g: number, side: number) => { const e = g - 0.5, X = x + vx * e + ux * side * w, Z = z + vz * e + uz * side * w, h = height(X, Z); return h > -Infinity ? y + vy * e - h - PROUD : 0; };
-      const left = out(1, -0.49), right = out(1, 0.49), over = Math.max(left, right);
+      // A ridge may run so close to a corner that only the part just inside it stands out.
+      const left = Math.max(out(1, -0.49), out(0.97, -0.45)), right = Math.max(out(1, 0.49), out(0.97, 0.45)), over = Math.max(left, right);
       if (over <= 0 && often === WHOLE_TILE) return;
       // A little too long: lay it down over the ridge.
       if (over > 0 && over < PROUD) { [x, y - over / 2, z, ux, uz, vx, vy - over, vz, w].forEach((n, i) => { tiles[at + i] = n; }); return; }
@@ -352,9 +352,11 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
         return;
       }
       let g = 1;
-      while (g > 0.3 && Math.max(out(g, -0.49), out(g, 0.49)) > 0) g *= 0.9;
-      const e = (g - 1) / 2;
-      [x + vx * e, y + vy * e, z + vz * e, ux, uz, vx * g, vy * g, vz * g, w].forEach((n, i) => { tiles[at + i] = n; });
+      const still = () => Math.max(out(g, -0.49), out(g, 0.49), out(g * 0.97, -0.45), out(g * 0.97, 0.45));
+      while (g > 0.3 && still() > 0) g *= 0.9;
+      // A stub that still stands out lies down as well.
+      const e = (g - 1) / 2, flat = Math.max(0, still());
+      [x + vx * e, y + vy * e - flat / 2, z + vz * e, ux, uz, vx * g, vy * g - flat, vz * g, w].forEach((n, i) => { tiles[at + i] = n; });
     };
     fit(k, x, z, w, WHOLE_TILE);
   }

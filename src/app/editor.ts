@@ -19,10 +19,22 @@ const isThing = (t: Tool): t is ThingKind => (KINDS as string[]).includes(t);
 const CLICK = 5; // pixels
 /** On a wall in Build mode, where a click means a door or a window: no wall this short is meant. */
 const SHAKY_CLICK = 18;
+const ROOFED = 'A roof is in the way. Lift the roofs to put things inside.';
 /** Milliseconds of building per frame. Anything longer continues in the next frame. */
 const SLICE = 6;
 
-interface Gesture { id: number; x: number; y: number; moved: boolean; base: Doc; /** Everywhere the pointer went. */ stroke: Sample[]; /** Where it went down on a wall. */ hit: Hit | null;
+const balls = new WeakMap<object, [number, number, number, number]>();
+/** Middle and radius of a ball around a roof, to pass over those that are not in the way. */
+function ballAround(roof: { surface: { v: Float32Array } }): [number, number, number, number] {
+  let b = balls.get(roof);
+  if (!b) {
+    const { v } = roof.surface, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let k = 0; k < v.length; k++) { lo[k % 3] = Math.min(lo[k % 3], v[k]); hi[k % 3] = Math.max(hi[k % 3], v[k]); }
+    balls.set(roof, (b = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + 0.01]));
+  }
+  return b;
+}
+interface Gesture { /** A roof kept something from being put down. */ roofed?: boolean; /** The scene with the thing that is moved at the last spot in sight. */ seen?: Doc; id: number; x: number; y: number; moved: boolean; base: Doc; /** Everywhere the pointer went. */ stroke: Sample[]; /** Where it went down on a wall. */ hit: Hit | null;
   /** Has the pointer left the wall it started on? */ away: boolean;
   /** The wall the pointer is in front of now, if any. */ over: Hit | null;
   grab: Pt | null; last: Pt | null; /** The road it went down on, where no wall is. */ lane: { id: number; s: number } | null; /** Or the lamp, tree and so on, with where it stood and at what height it was touched. */ thing: { id: number; x: number; z: number; y: number } | null }
@@ -136,9 +148,21 @@ export class Editor {
 
   /** Is there roof between the eye and this distance along the pointer's ray? */
   private behindRoof(clientX: number, clientY: number, hit: Hit): boolean {
+    const { origin, direction } = this.view.rayAt(clientX, clientY);
+    return this.roofBetween(origin, direction, hit);
+  }
+  /** Is this spot out of sight under or behind a roof? */
+  private hidden(x: number, y: number, z: number): boolean {
+    const o = this.view.camera.position, d = { x: x - o.x, y: y - o.y, z: z - o.z }, l = Math.hypot(d.x, d.y, d.z);
+    return !this.view.lifted && (this.world.enclosed(x, z) || this.roofBetween(o, { x: d.x / l, y: d.y / l, z: d.z / l }, { x, y, z }));
+  }
+  private roofBetween(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, hit: { x: number; y: number; z: number }): boolean {
     if (this.view.lifted) return false;
-    const { origin: o, direction: d } = this.view.rayAt(clientX, clientY), far = Math.hypot(hit.x - o.x, hit.y - o.y, hit.z - o.z) - 0.05;
-    for (const { surface: { v, i } } of this.world.roofs()) for (let k = 0; k < i.length; k += 3) {
+    const far = Math.hypot(hit.x - o.x, hit.y - o.y, hit.z - o.z) - 0.05;
+    for (const roof of this.world.roofs()) {
+      const { v, i } = roof.surface, [cx, cy, cz, r] = ballAround(roof), along = (cx - o.x) * d.x + (cy - o.y) * d.y + (cz - o.z) * d.z;
+      if ((cx - o.x) ** 2 + (cy - o.y) ** 2 + (cz - o.z) ** 2 - along * along > r * r) continue;
+      for (let k = 0; k < i.length; k += 3) {
       const a = i[k] * 3, b = i[k + 1] * 3, c = i[k + 2] * 3;
       const ex = v[b] - v[a], ey = v[b + 1] - v[a + 1], ez = v[b + 2] - v[a + 2], fx = v[c] - v[a], fy = v[c + 1] - v[a + 1], fz = v[c + 2] - v[a + 2];
       const px = d.y * fz - d.z * fy, py = d.z * fx - d.x * fz, pz = d.x * fy - d.y * fx, det = ex * px + ey * py + ez * pz;
@@ -146,6 +170,7 @@ export class Editor {
       const tx = o.x - v[a], ty = o.y - v[a + 1], tz = o.z - v[a + 2], u = (tx * px + ty * py + tz * pz) / det;
       const qx = ty * ez - tz * ey, qy = tz * ex - tx * ez, qz = tx * ey - ty * ex, w = (d.x * qx + d.y * qy + d.z * qz) / det, t = (fx * qx + fy * qy + fz * qz) / det;
       if (u >= 0 && w >= 0 && u + w <= 1 && t > 0 && t < far) return true;
+      }
     }
     return false;
   }
@@ -196,7 +221,7 @@ export class Editor {
     const wall = this.pick(e.clientX, e.clientY), { direction: d } = this.view.rayAt(e.clientX, e.clientY), flat = Math.hypot(d.x, d.z) || 1;
     const p: Pt | null = wall ? [wall.x - (d.x / flat) * 0.25, wall.z - (d.z / flat) * 0.25] : this.view.onPlane(e.clientX, e.clientY);
     if (!p) return;
-    if (this.behindRoof(e.clientX, e.clientY, { wall: 0, s: 0, x: p[0], y: wall?.y ?? 0, z: p[1] })) { this.onNote('A roof is in the way. Lift the roofs to put things inside.'); return; }
+    if (this.behindRoof(e.clientX, e.clientY, { wall: 0, s: 0, x: p[0], y: wall?.y ?? 0, z: p[1] })) { this.onNote(ROOFED); return; }
     const next = addThing(this.doc, kind, p[0], p[1]);
     if (next === this.doc) this.onNote(`There is no room for ${kind === 'flowers' ? kind : `a ${kind}`} here.`); else this.commit(next, t);
   }
@@ -210,7 +235,7 @@ export class Editor {
   private move(e: PointerEvent) {
     const g = this.g;
     if (!g || e.pointerId !== g.id) return;
-    if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < (this.tool === 'build' && g.hit ? SHAKY_CLICK : CLICK)) return;
+    if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < (isThing(this.tool) || (this.tool === 'build' && g.hit) ? SHAKY_CLICK : CLICK)) return;
     g.moved = true;
     if (this.tool === 'build' || isLane(this.tool) || isThing(this.tool)) {
       const list = e.getCoalescedEvents?.() ?? [];
@@ -237,9 +262,16 @@ export class Editor {
 
   /** The doc as it would be if the gesture ended now. */
   private result(g: Gesture): Doc {
-    if (isLane(this.tool)) { const p = strokeToLane(trace(g.stroke, 0, 0)); return p ? addLane(g.base, this.tool, p.pts, p.closed) : g.base; }
-    if (isThing(this.tool)) return addRow(g.base, this.tool, trace(g.stroke, 0, 0));
-    if (this.tool === 'move' && g.thing) return g.grab && g.last ? moveThing(g.base, g.thing.id, g.thing.x + g.last[0] - g.grab[0], g.thing.z + g.last[1] - g.grab[1]) : g.base;
+    g.roofed = false;
+    if (isLane(this.tool)) { const p = strokeToLane(trace(g.stroke, 0, 0)); if (p && p.pts.every(([x, z]) => this.hidden(x, 0, z))) { g.roofed = true; return g.base; } return p ? addLane(g.base, this.tool, p.pts, p.closed) : g.base; }
+    if (isThing(this.tool)) return addRow(g.base, this.tool, trace(g.stroke, 0, 0), (x, z) => { const no = this.hidden(x, 0, z); g.roofed ||= no; return !no; });
+    if (this.tool === 'move' && g.thing) {
+      if (!g.grab || !g.last) return g.base;
+      // Not under or behind a roof, where it would be lost: it waits at the last spot in sight.
+      const x = g.thing.x + g.last[0] - g.grab[0], z = g.thing.z + g.last[1] - g.grab[1];
+      if (this.hidden(x, g.thing.y, z)) { g.roofed = true; return g.seen ?? g.base; }
+      return (g.seen = moveThing(g.base, g.thing.id, x, z));
+    }
     if (this.tool === 'move' && g.lane) return g.grab && g.last ? dragLane(g.base, g.lane.id, g.lane.s, g.last[0] - g.grab[0], g.last[1] - g.grab[1]) : g.base;
     if (this.tool === 'move') return g.hit && g.grab && g.last ? dragWall(g.base, g.hit.wall, g.hit.s, g.last[0] - g.grab[0], g.last[1] - g.grab[1]) : g.base;
     // Still on the wall it started on: along that wall.
@@ -256,7 +288,7 @@ export class Editor {
     this.g = null; this.pending = null;
     if (this.view.canvas.hasPointerCapture(e.pointerId)) this.view.canvas.releasePointerCapture(e.pointerId);
     if (this.tool === 'erase') { if (g.thing) { if (this.pickThing(e)?.id === g.thing.id) this.commit(removeThing(g.base, g.thing.id)); } else if (g.hit && (!g.moved || this.pick(e.clientX, e.clientY)?.wall === g.hit.wall)) this.commit(removeWall(g.base, g.hit.wall)); else if (g.lane && !this.pick(e.clientX, e.clientY) && this.pickLane(e)?.id === g.lane.id) this.commit(removeLane(g.base, g.lane.id)); }
-    else if (g.moved) this.commit(this.result(g), t);
+    else if (g.moved) { const next = this.result(g); if (next === g.base) this.show(next); else this.commit(next, t); if (g.roofed) this.onNote(ROOFED); }
     else if (isThing(this.tool)) this.place(g, this.tool, e);
     else if (this.tool === 'build' && g.hit && !this.behindRoof(g.x, g.y, g.hit)) this.click(g.hit);
   }

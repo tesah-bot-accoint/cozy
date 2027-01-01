@@ -141,7 +141,8 @@ export class View {
     const news = world.takeNews();
     for (const t of news.tiles) this.stoneTile(layer, t, world.meshes.get(t));
     if (news.roofs) layer.roofs.show(world.roofs());
-    if (news.things) layer.things.show(world);
+    // Walls also hold back the light of lamps.
+    if (news.things || (news.tiles.size && world.things().some((t) => t.kind === 'lamp'))) layer.things.show(world);
     // A new wall changes walks as well.
     if (news.things || news.tiles.size) layer.walkers.show(world);
     if (news.lanes.size) layer.lanes.show(world, news.lanes);

@@ -35,7 +35,18 @@ const round = (v: number) => Math.round(v * 1000) / 1000 + 0;
 /** A stroke on the ground becomes a tidy line, like a wall, but it joins nothing. */
 export function strokeToLane(stroke: readonly Pt[]): { pts: Pt[]; closed: boolean } | null {
   const R = WORLD_RADIUS - 1;
-  return strokeToPath(stroke.map(([x, z]): Pt => { const r = len(x, z), k = r > R ? R / r : 1; return [x * k, z * k]; }), emptyDoc(0));
+  // Where it leaves the board it stops at the edge, and goes on where it comes back.
+  const on: Pt[] = [], inside = ([x, z]: Pt) => len(x, z) <= R;
+  stroke.forEach((p, i) => {
+    const a = stroke[i - 1];
+    if (a && inside(a) !== inside(p)) {
+      let lo = 0, hi = 1;
+      for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (inside([a[0] + (p[0] - a[0]) * m, a[1] + (p[1] - a[1]) * m]) === inside(a)) lo = m; else hi = m; }
+      const m = inside(a) ? lo : hi; on.push([a[0] + (p[0] - a[0]) * m, a[1] + (p[1] - a[1]) * m]);
+    }
+    if (inside(p)) on.push(p);
+  });
+  return on.length > 1 ? strokeToPath(on, emptyDoc(0)) : null;
 }
 /** The road under a spot on the ground; the last one drawn lies on top. */
 export function laneAt(doc: Doc, x: number, z: number): { lane: Lane; s: number } | null {

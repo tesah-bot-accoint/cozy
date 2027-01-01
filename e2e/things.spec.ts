@@ -12,7 +12,7 @@ test('lamps are put up, moved, taken away and undone, and light up in the evenin
   await page.click('#tool-brick'); await draw(page, [[0, 2], [0, 5], [1.5, 8]]);
   await page.click('#tool-lamp'); await click(page, 1.6, 4.5);
   expect(await things(page)).toEqual([['lamp', 1.6, 4.5]]);
-  await draw(page, [[-7, 5.5], [-1.9, 5.5]]);
+  await draw(page, [[-5.4, 5.5], [-1.3, 5.5]]);
   expect(await things(page)).toHaveLength(3);
   // The same tool takes one away again.
   await click(page, 1.6, 4.5, 1.2); expect(await things(page)).toHaveLength(2);

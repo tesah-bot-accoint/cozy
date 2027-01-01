@@ -58,16 +58,21 @@ export function addThing(doc: Doc, kind: ThingKind, x: number, z: number): Doc {
   const p = room(doc, kind, x, z);
   return p ? { ...doc, nextId: doc.nextId + 1, things: [...doc.things, { id: doc.nextId, kind, x: p[0], z: p[1] }] } : doc;
 }
-/** A row of them along a stroke. */
-export function addRow(doc: Doc, kind: ThingKind, stroke: readonly Pt[]): Doc {
-  const { gap } = THINGS[kind];
+/** A row of them along a stroke. Nothing is set beyond the edge of the board, where `ok` says no, or beside one of the same kind: that is the same row, drawn again. */
+export function addRow(doc: Doc, kind: ThingKind, stroke: readonly Pt[], ok: (x: number, z: number) => boolean = () => true): Doc {
+  const { gap } = THINGS[kind], far = (x: number, z: number) => doc.things.every((t) => t.kind !== kind || len(t.x - x, t.z - z) > 0.6 * gap);
+  const set = (x: number, z: number) => {
+    if (len(x, z) > EDGE || !far(x, z) || !ok(x, z)) return;
+    const next = addThing(doc, kind, x, z), t = next.things[next.things.length - 1];
+    if (next !== doc && far(t.x, t.z) && ok(t.x, t.z)) doc = next;
+  };
   let left = 0;
   for (let i = 0; i < stroke.length; i++) {
     const [x, z] = stroke[i];
-    if (!i) { doc = addThing(doc, kind, x, z); left = gap; continue; }
+    if (!i) { set(x, z); left = gap; continue; }
     const [a, b] = stroke[i - 1], l = len(x - a, z - b);
     let s = left;
-    for (; s <= l + 1e-6; s += gap) doc = addThing(doc, kind, a + ((x - a) * s) / l, b + ((z - b) * s) / l);
+    for (; s <= l + 1e-6; s += gap) set(a + ((x - a) * s) / l, b + ((z - b) * s) / l);
     left = s - l;
   }
   return doc;

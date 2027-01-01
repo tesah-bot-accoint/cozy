@@ -74,7 +74,7 @@ describe.each(KINDS.map((k) => [k]))('%s', (kind) => {
   });
   it('no grass or flower grows through it', () => {
     const rnd = mulberry(4);
-    for (let k = 0; k < 6; k++) { const d = randomDoc(rnd, [kind]), w = build(d); for (const t of w.things()) for (const p of w.plants()) if (p.kind !== 'ivy') expect(Math.hypot(p.x - t.x, p.z - t.z)).toBeGreaterThan(THINGS[kind].foot); }
+    for (let k = 0; k < 6; k++) { const d = randomDoc(rnd, [kind]), w = build(d); let least = Infinity; for (const t of w.things()) for (const p of w.plants()) if (p.kind !== 'ivy') least = Math.min(least, Math.hypot(p.x - t.x, p.z - t.z)); expect(least).toBeGreaterThan(THINGS[kind].foot); expect(least).toBeLessThan(5); }
   });
 });
 type P3 = [number, number, number];

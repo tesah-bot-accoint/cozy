@@ -86,6 +86,8 @@ export class World {
     if (!r) this.routes.set(t, (r = plan(this.doc.seed, t, this.thingList, [...new Set(this.gather(t.x, t.z, ROAM + 0.8))])));
     return r;
   }
+  /** Walls around a spot, as straight pieces of their middle line. */
+  wallsNear(x: number, z: number, r: number): readonly { ax: number; az: number; bx: number; bz: number }[] { return [...new Set(this.gather(x, z, r))]; }
   private statures = new Map<Thing, Stature>();
   stature(t: Thing): Stature { return this.statures.get(t)!; }
   paving(): PavingPiece[] { return [...this.lanes.keys()].sort((a, b) => a - b).flatMap((t) => pieces(this.lanes.get(t)!)); }

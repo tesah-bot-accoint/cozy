@@ -26,10 +26,11 @@ const COLOURS: Record<LaneKind, THREE.Color[]> = {
   brick: ['#b5654f', '#c2775a', '#a65a50', '#cb8a66', '#9d5f62'].map((c) => new THREE.Color(c)),
   path: ['#cfc3b6', '#b9b0ae', '#d8cbb6', '#a9a3a8'].map((c) => new THREE.Color(c)),
 };
+// No polygonOffset here: seen at a slant from afar it pulls the ground in front of the bricks.
 /** The bare ground between and around the stones. Brick lies on top where two roads cross. */
 const beds: Record<LaneKind, THREE.Material> = {
-  path: new THREE.MeshStandardMaterial({ color: '#b39a72', roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
-  brick: new THREE.MeshStandardMaterial({ color: '#8d6f5c', roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  path: new THREE.MeshStandardMaterial({ color: '#b39a72', roughness: 1 }),
+  brick: new THREE.MeshStandardMaterial({ color: '#8d6f5c', roughness: 1 }),
 };
 const LEVEL: Record<LaneKind, number> = { path: 0.006, brick: 0.011 };
 
