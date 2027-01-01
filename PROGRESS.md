@@ -339,7 +339,7 @@ On 200 heavily overlapping strokes one slice of a very large loop took up to 57 
 Timings on the test machine vary by up to 2x from moment to moment, so other speed tests can fail there now and then.
 
 ### 12. Sunrise and sunset
-Looked at other games first: days of 14 to 30 minutes, sunsets from under a minute, and in building toys a time the player chooses. Round 1: the light of a day as a pure function of the time, a sky, a slider and a button to hold the clock. Round 2: the board was too dark at sunset, the slider's colours were off by half a knob, and the sun never came into view. Fixed.
+Looked at other games first: days of 14 to 30 minutes, sunsets from under a minute, and in building toys a time the player chooses. Round 1: the light of a day as a pure function of the time, a sky, a slider and a button to hold the clock. Round 2: the board was too dark at sunset, the slider's colours were off by half a knob, and the sun never came into view. Fixed. In `e2e/greens.spec.ts` one tree was planted where the slider now is; that click moved, the checks are the same.
 
 ## Choices made
 - A day lasts ten minutes: sunrise 1.5, day 5, sunset 1.5, night 2. It begins three minutes before sunset, goes by on its own, and can be held. By day and at night the light stands still, which is steady to build by and costs nothing to draw.

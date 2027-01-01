@@ -9,7 +9,7 @@ const click = async (page: Page, x: number, z: number, y = 0) => { const [q] = a
 test('trees, bushes and flowers are planted around and inside a house', async ({ page }) => {
   const errors = await open(page); await look(page, [3, 13, 17], [0, 0, 1]);
   await draw(page, HOUSE); await click(page, 0, 3.25, 0.5);
-  await page.click('#tool-tree'); for (const [x, z] of [[8.5, -4], [7, 4.5], [7.5, 0], [5.5, 7], [-4.9, 8]]) await click(page, x, z);
+  await page.click('#tool-tree'); for (const [x, z] of [[8.5, -4], [7, 4.5], [7.5, 0], [8.2, 2.3], [-4.9, 8]]) await click(page, x, z);
   expect(await kinds(page)).toEqual(Array(5).fill('tree'));
   await page.click('#tool-bush'); await draw(page, [[1.6, 4.3], [4.4, 4.3]]);
   await page.click('#tool-flowers'); await draw(page, [[-3.6, 4.2], [-1.5, 4.2]]);
