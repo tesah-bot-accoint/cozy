@@ -301,6 +301,9 @@ No fault in normal play: about 4,700 random drawings kept to every limit, and sa
 - On small phones held sideways the hint covered the edge of the left panel. Fixed, tested in `e2e/phone.spec.ts`. The hint on touch screens now speaks of two fingers, not of a right mouse button.
 - Known limit: in about 1% of tangled random scenes a pocket between walls of up to 0.008 m2 (12 by 21 cm) has no roof. It is the size of one brick and seen only from above. Left as it is, because the loops the brief names are all covered and changes to the roof search put those at risk.
 
+### Fresh copy check (after review 37)
+A new clone installed and built. All tests ran twice on a machine in its slow state (about half its usual speed). Browser: 70 of 71 both times. Unit: 317 and 316 of 321. Failing both times: small edits between 200 loose walls (38 to 42 ms), circles in a village (16.2 and 17.3), ordinary edits with 200 sections (16.7 and 17.7), and the two tests whose expectations look wrong (the shallow lean-to, the wall drawn in one window). Failing once: 200 walls with hundreds of openings (18.3). So the "all tests pass twice" condition is NOT met.
+
 ### 7 to 11. Roads, lamps, greenery, animals, people
 Round 1 of each, tests first and seen to fail.
 Roads: bricks and stones lie on fixed patterns across the board, and a road only decides which are there. So roads that cross or overlap can never have bricks on top of each other.
