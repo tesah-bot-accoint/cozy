@@ -21,6 +21,7 @@ const isThing = (t: Tool): t is ThingKind => (KINDS as string[]).includes(t);
 const CLICK = 5; // pixels
 /** On a wall in Build mode, where a click means a door or a window: no wall this short is meant. */
 const SHAKY_CLICK = 18;
+const ARROWS: Record<string, [number, number]> = { arrowright: [1, 0], arrowleft: [-1, 0], arrowup: [0, 1], arrowdown: [0, -1] };
 const ROOFED = 'A roof is in the way. Lift the roofs to put things inside.';
 /** Milliseconds of building per frame. Anything longer continues in the next frame. */
 const SLICE = 6;
@@ -73,6 +74,7 @@ export class Editor {
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('blur', () => this.cancel());
     addEventListener('keydown', (e) => this.key(e));
+    addEventListener('keyup', (e) => this.rest(e.key.toLowerCase())); addEventListener('blur', () => this.rest());
   }
 
   get doc() { return this.history.doc; }
@@ -356,6 +358,11 @@ export class Editor {
     this.show(this.doc);
   }
 
+  /** Arrow keys held down lead the camera over the land. */
+  private held = new Set<string>();
+  private head() { const g = this.view.going; g.right = g.ahead = 0; for (const k of this.held) { g.right += ARROWS[k][0]; g.ahead += ARROWS[k][1]; } }
+  private rest(k?: string) { if (k) this.held.delete(k); else this.held.clear(); this.head(); }
+
   private key(e: KeyboardEvent) {
     // The map has the keyboard to itself.
     if (document.querySelector('dialog[open]')) return;
@@ -367,6 +374,7 @@ export class Editor {
       return;
     }
     if (e.altKey) return;
+    if (k in ARROWS && !e.defaultPrevented) { e.preventDefault(); this.held.add(k); this.head(); return; }
     if (k === 'escape') this.cancel();
     if (k === '1' || k === 'b') this.setTool('build');
     if (k === '2' || k === 'm') this.setTool('move');

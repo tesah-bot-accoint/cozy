@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { draw, look, open, settle, toScreen, type P } from './app.ts';
 
-// Problems found in the forty-sixth review: hills.
+// Problems found in the forty-sixth review: hills. Those at the edge of the board moved out with it.
 type Page = import('@playwright/test').Page;
 const box = (x: number, z: number, w: number, d: number): P[] => [[x, z], [x + w, z], [x + w, z + d], [x, z + d], [x, z]];
 const go = (page: Page, k: string) => page.evaluate((k) => window.cozy.editor.goTo(k as never), k);
@@ -11,24 +11,24 @@ const uneven = (page: Page) => page.evaluate(() => { const g = window.cozy.view.
 const sink = async (page: Page) => { await page.mouse.move(500, 200); await page.mouse.down({ button: 'right' }); await page.mouse.move(500, 20, { steps: 8 }); await page.mouse.up({ button: 'right' }); };
 
 test('with the camera low at the edge of the board one can still click the ground', async ({ page }) => {
-  await open(page); await look(page, [-39.8, 6, 19.3], [-30, 0.8, 18]); await sink(page); await settle(page); await page.screenshot({ path: 'test-results/b46-edge.png' });
+  await open(page); await look(page, [-101.8, 6, 19.3], [-92, 0.8, 18]); await sink(page); await settle(page); await page.screenshot({ path: 'test-results/b46-edge.png' });
   await page.click('#tool-lamp'); let n = 0;
   for (const [x, y] of [[300, 370], [500, 340], [720, 370]]) { await page.mouse.click(x, y); await expect(page.locator('#hint')).not.toContainText('off the board'); expect(await page.evaluate(() => window.cozy.editor.doc.things.length)).toBe(++n); }
 });
 test('the camera stays above the ground outside the board as well', async ({ page }) => {
   await open(page); await go(page, 'mountains'); const low: string[] = [];
   for (let i = 0; i < 24; i++) {
-    const a = i * 0.262, c = Math.cos(a), s = Math.sin(a); await look(page, [48 * c + 6 * s, 3, 48 * s - 6 * c], [36 * c, 0.8, 36 * s]);
-    const over = await page.evaluate(() => { const v = window.cozy.view, { x, y, z } = v.camera.position; return y - Math.max(Math.hypot(x, z) < 39 ? v.ground.at(x, z) : -99, v.land.height(x, z)); }); if (over < 0.4) low.push(`${i}: ${over}`);
+    const a = i * 0.262, c = Math.cos(a), s = Math.sin(a); await look(page, [110 * c + 6 * s, 3, 110 * s - 6 * c], [98 * c, 0.8, 98 * s]);
+    const over = await page.evaluate(() => { const v = window.cozy.view, { x, y, z } = v.camera.position; return y - Math.max(Math.hypot(x, z) < 101 ? v.ground.at(x, z) : -99, v.land.height(x, z)); }); if (over < 0.4) low.push(`${i}: ${over}`);
   }
   expect(low).toEqual([]);
 });
 test('a house near the edge takes the land outside along', async ({ page }) => {
-  await open(page); await look(page, [18, 12, -62], [11, 0, -32]); await draw(page, box(8, -34.5, 7, 5.6)); await settle(page); await page.screenshot({ path: 'test-results/b46-rim.png' });
-  await go(page, 'mountains'); await page.evaluate(() => { const e = window.cozy.editor; e.commit({ ...e.doc, nextId: 9, walls: [{ id: 1, closed: true, pts: [[-23.8, -30], [0.2, -30], [0.2, -10.8], [-23.8, -10.8]] }] }); });
-  const apart = await page.evaluate(() => { const v = window.cozy.view; let most = -9, least = 9; for (let a = 0; a < 6.28; a += 0.02) { const x = Math.cos(a), z = Math.sin(a), d = v.ground.at(39 * x, 39 * z) - v.land.height(40 * x, 40 * z); most = Math.max(most, d); least = Math.min(least, d); } return [least, most]; });
+  await open(page); await look(page, [18, 12, -124], [11, 0, -94]); await draw(page, box(8, -96.5, 7, 5.6)); await settle(page); await page.screenshot({ path: 'test-results/b46-rim.png' });
+  await go(page, 'mountains'); await page.evaluate(() => { const e = window.cozy.editor; e.commit({ ...e.doc, nextId: 9, walls: [{ id: 1, closed: true, pts: [[-23.8, -92], [0.2, -92], [0.2, -72.8], [-23.8, -72.8]] }] }); });
+  const apart = await page.evaluate(() => { const v = window.cozy.view; let most = -9, least = 9; for (let a = 0; a < 6.28; a += 0.02) { const x = Math.cos(a), z = Math.sin(a), d = v.ground.at(101 * x, 101 * z) - v.land.height(102 * x, 102 * z); most = Math.max(most, d); least = Math.min(least, d); } return [least, most]; });
   expect(apart[0]).toBeGreaterThan(-0.6); expect(apart[1]).toBeLessThan(1.6);
-  await look(page, [-34, 14, -66], [-12, 0, -24]); await settle(page); await page.screenshot({ path: 'test-results/b46-rim2.png' });
+  await look(page, [-34, 14, -128], [-12, 0, -86]); await settle(page); await page.screenshot({ path: 'test-results/b46-rim2.png' });
 });
 test('a hill hides what stands behind it from the pointer too', async ({ page }) => {
   await open(page); await go(page, 'mountains'); await page.evaluate(() => { const e = window.cozy.editor; e.commit({ ...e.doc, nextId: 2, things: [{ id: 1, kind: 'lamp', x: -12.73, z: -4.73 }] }); });

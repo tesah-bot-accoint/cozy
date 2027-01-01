@@ -16,7 +16,8 @@ export const MIN_SEED = 0.4;
  * counts, so this must be >= 1.29.
  */
 export const REACH = 1.3;
-export const WORLD_RADIUS = 38;
+export const WORLD_RADIUS = 100;
 /** Mesh and room tiles. */
 export const TILE = 5;
-export const GRID_HALF = 50;
+/** A multiple of TILE and of the buckets for stones. */
+export const GRID_HALF = 110;

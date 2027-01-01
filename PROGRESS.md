@@ -19,7 +19,7 @@ Read this first, then continue from the first feature that is not DONE.
 | 13 | Landscapes and map (asked for) | DONE | 3 | `tests/land.test.ts`, `e2e/land.spec.ts` |
 | 14 | Choosing from pictures, and Tips on and off (asked for) | DONE | 4 | `tests/choices.test.ts`, `e2e/choices.spec.ts` |
 | 15 | Hills and hollows to build on (asked for) | DONE (review 50 found one rare thing, fixed) | 6 | `tests/ground.test.ts`, `tests/bend.test.ts`, `e2e/hills.spec.ts`, `e2e/breaker46.spec.ts`, `e2e/breaker47.spec.ts`, `e2e/breaker49.spec.ts` |
-| 16 | A much larger area to build in (asked for) | planned | 0 | |
+| 16 | A much larger area to build in (asked for) | built, in review 51 | 2 | `tests/area.test.ts`, `e2e/area.spec.ts` |
 | 17 | Second storeys, and more (asked for) | planned | 0 | |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
@@ -330,6 +330,17 @@ Review 48 of the hills: (1) ground that rises while a house is dragged could swa
 Review 49 of the hills: the cutting of stones held everywhere. Calling off a drag that had lifted the camera often left it 2.7 m too high: the view settled before the old house, and so the old ground, was built again. It now settles only once everything is built. Also: zooming while the camera is lifted was lost on release, and a window resized meanwhile put the pointer off.
 
 Review 50 of the hills: 500 drags ended in every way left the camera and pointer right, and every stone fitted. One rare thing: undoing a finished edit left a low camera up where the ground had pushed it. The push is remembered now and taken back. Fixed with a test, all tests run again.
+
+### 16. A much larger area
+Round 1: 100 m each way instead of 38, and the arrow keys travel over it. Old meadows grow exactly as before (60,940 plants compared). Choice: rivers and the sea begin at the edge of the land, as one can build everywhere inside. Trying water inside broke the rule that all building land is dry.
+Round 2: the older browser tests with moving people were too slow: the ground and grass took twice as many triangles. The ground is drawn in squares now, and those out of sight are skipped; grass ends at 58 m. A frame takes as long as on the small board.
+
+## Tests made for the small board (left for you)
+Three older tests have the size of the small board in their numbers and fail on the larger one:
+- `tests/walls.test.ts`, "ignores strokes too small to be a wall...": a stroke of 5 km must end within 50 m of the middle. The edge is at 100 m now.
+- `tests/app16.breaker.test.ts`, "a pull that moves nothing is no change": its wall at 38 m stood on the edge and could not be pulled further. Now there is land behind it.
+- `e2e/breaker36.spec.ts`, "a click on the sky...": where it clicks there is land now.
+The same checks at the new edge are in `tests/area.test.ts` and `e2e/area.spec.ts`, and pass. `e2e/breaker46.spec.ts`, from the hills, is about the edge: its positions moved out with it, its limits are as they were.
 
 ## Tests that were wrong (corrected because you asked)
 `tests/app23.breaker.test.ts`, "a shallow lean-to comes along when the house wall it stands against moves" wanted exactly two rooms every time. Pushed 0.8 m out, the house wall pinches a shallow lean-to into pockets or passes over it, and the flattest ones have slivers at their ends from the start. It still wants exactly two rooms wherever there is room, and now also that the ground in between is indoors. With the old fault put back it fails.

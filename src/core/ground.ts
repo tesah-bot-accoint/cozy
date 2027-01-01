@@ -34,7 +34,7 @@ const green = (r: number) => 0.4 + 0.6 * ease(Math.max(0, Math.min(1, (r - 8) / 
 export function natural([px, pz]: Pt): (x: number, z: number) => number {
   const level = heightAt(px, pz), kind = landAt(px, pz).kind, high = KNOLLS[kind === 'water' ? 'meadow' : kind], mid = knoll(px, pz), A = 5;
   // Mountainsides are made gentler, so that one can build on them. And it stays above the water.
-  return (x, z) => { const h = (A * Math.tanh((heightAt(px + x, pz + z) - level) / (A * 2.5)) + high * (knoll(px + x, pz + z) - mid)) * green(Math.hypot(x, z)), low = 0.5 - level; return h > low + 0.5 ? h : low + 0.5 * Math.exp((h - low - 0.5) / 0.5); };
+  return (x, z) => { const h = (A * Math.tanh((heightAt(px + x, pz + z) - level) / (A * 3.5)) + high * (knoll(px + x, pz + z) - mid)) * green(Math.hypot(x, z)), low = 0.5 - level; return h > low + 0.5 ? h : low + 0.5 * Math.exp((h - low - 0.5) / 0.5); };
 }
 
 interface House { outline: readonly number[] }
@@ -71,7 +71,8 @@ export class Ground {
     const plots = new Map<House, Plot>();
     for (const h of houses) plots.set(h, this.plots.get(h) ?? this.plot(h));
     this.plots = plots; this.houses = houses;
-    this.h.set(this.bare);
+    // Only where there were houses is anything to be undone.
+    if (moved) this.h.set(this.bare); else for (const at of this.levelled) for (const k of at) this.h[k] = this.bare[k];
     const { top, all } = this.scratch; const used: Int32Array[] = [];
     for (const [list, level] of this.levels([...plots.values()])) for (const p of list) {
       for (let q = 0; q < p.at.length; q++) { const k = p.at[q], s = p.share[q], w = s > 0.9999 ? 1e7 : s / (1 - s); top[k] += w * level; all[k] += w; }
@@ -79,7 +80,9 @@ export class Ground {
     }
     for (const at of used) for (const k of at) if (all[k]) { this.h[k] = all[k] > 1e6 ? top[k] / all[k] : (this.bare[k] + top[k]) / (1 + all[k]); top[k] = all[k] = 0; }
     this.version++;
-    this.top = -Infinity; for (const v of this.h) if (v > this.top) this.top = v;
+    this.levelled = used;
+    // No house stands higher than the highest ground.
+    if (moved) { this.top = -Infinity; for (const v of this.h) if (v > this.top) this.top = v; }
     return true;
   }
   private scratch = { top: new Float64Array(SIZE * SIZE), all: new Float64Array(SIZE * SIZE), owner: new Int32Array(SIZE * SIZE) };
@@ -120,6 +123,7 @@ export class Ground {
   /** The ground as it is now, which stays like this whatever is built: to draw on. */
   still(): Ground { return Object.create(this, { h: { value: this.h.slice() }, top: { value: this.top } }) as Ground; }
   private top = 0;
+  private levelled: Int32Array[] = [];
   /** How far along a line of sight is the ground, or what is y above it? `d` has length 1. */
   meet(o: readonly [number, number, number], d: readonly [number, number, number], y = 0): number | null {
     const over = (t: number) => o[1] + d[1] * t - y - this.at(o[0] + d[0] * t, o[2] + d[2] * t);
