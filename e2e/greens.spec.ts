@@ -17,7 +17,7 @@ test('trees, bushes and flowers are planted around and inside a house', async ({
   await settle(page); await page.screenshot({ path: 'test-results/greens.png' });
   await look(page, [-3, 3.5, 14], [0, 1.3, 2]); await settle(page); await page.screenshot({ path: 'test-results/greens-low.png' });
   await look(page, [2, 11, 9], [0, 0, 0]); await page.click('#lift');
-  await page.click('#tool-tree'); await click(page, -2.4, -1.5); await click(page, 2.4, -1.5); await page.click('#tool-flowers'); await click(page, 0, -2); await page.click('#tool-bush'); await click(page, -2.4, 1.2);
+  await page.click('#tool-tree'); await click(page, -2.4, -1.5); await click(page, 2.4, -1.5); await page.click('#tool-flowers'); await click(page, 0, -2); await page.click('#tool-bush'); await click(page, -2.4, 0.3);
   const inside = await page.evaluate(() => { const w = window.cozy.editor.world; window.cozy.editor.finish(); return w.things().filter((t) => w.stature(t).indoors).length; });
   expect(inside).toBe(4);
   await settle(page); await page.screenshot({ path: 'test-results/greens-indoors.png' });

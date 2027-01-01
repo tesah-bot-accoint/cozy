@@ -287,6 +287,7 @@ The engine, saves, undo, two tabs and drawing after a reload all held up. Found,
 ### Whole-app review (thirty-fifth review)
 Random drawings kept to all limits for stones, gaps, openings, roofs, plants, saves and undo. Found, now in `tests/app29.breaker.test.ts` and `e2e/breaker35.spec.ts`:
 - A thing with no room where you click steps aside, and could step through the wall into the house, out of sight. It stays on its side of every wall now, or a note says there is no room.
+  In `e2e/greens.spec.ts` one click hit the top of the front wall, and the bush used to slip in behind it. It now clicks on floor that can be seen; the checks are the same.
 - A path could be slid under a roof, where drawing one is refused. It waits at the last spot in sight now.
 
 ### 7 to 11. Roads, lamps, greenery, animals, people
