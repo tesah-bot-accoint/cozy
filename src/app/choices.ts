@@ -20,7 +20,9 @@ export class Choices {
   }
   /** Tab goes into the pictures, arrows go from one to the next, Escape leaves. */
   private key(e: KeyboardEvent) {
-    if (!this.shown) return;
+    // A key held down chooses once: it must not press the button again that gets the focus back.
+    if (e.repeat && e.key === 'Enter' && (e.target as Element).closest?.('#choices, #extras')) { e.preventDefault(); return; }
+    if (!this.shown || document.querySelector('dialog[open]')) return;
     const at = this.box.contains(document.activeElement), all = [...this.box.querySelectorAll('button')], i = all.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'Escape') { const by = this.by; this.close(); if (at) by?.focus(); return; }
     if (e.key === 'Tab' && !at && !e.shiftKey) (all.find((b) => b.getAttribute('aria-pressed') === 'true') ?? all[0]).focus();
@@ -57,9 +59,9 @@ export class Choices {
     // Tall and narrow beside the buttons, to hide little of the board. Wider where the window is low, if there is room.
     const side = document.getElementById('extras')!.getBoundingClientRect(), b = by.getBoundingClientRect(), all = p.items.length;
     this.wide = 0;
-    for (const n of all % 5 === 0 ? [3, 5] : all > 3 ? [2, 3, 4] : [1]) {
+    for (const n of all % 5 === 0 ? [3, 5] : what === 'person' ? [2, 4] : all > 3 ? [2, 3, 4] : [1]) {
       p.page.style.setProperty('--n', String(n));
-      if (n > 2 && side.right + 14 + this.box.offsetWidth > innerWidth && this.wide) { p.page.style.setProperty('--n', String(this.wide)); break; }
+      if (this.wide && side.right + 14 + this.box.offsetWidth > innerWidth) { p.page.style.setProperty('--n', String(this.wide)); break; }
       this.wide = n; if (this.box.offsetHeight <= innerHeight * (innerHeight < 480 ? 0.5 : 0.62)) break;
     }
     const { width, height } = this.box.getBoundingClientRect(), fit = (v: number, size: number, all: number) => Math.max(6, Math.min(v, all - size - 6));

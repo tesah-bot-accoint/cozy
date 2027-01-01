@@ -145,7 +145,9 @@ export class Editor {
   readonly forms = Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<ThingKind, number>;
   choose(kind: ThingKind, form: number) {
     this.forms[kind] = form; if ((ANIMALS as string[]).includes(kind)) this.animal = kind;
-    try { localStorage.setItem(CHOSEN, JSON.stringify({ forms: this.forms, animal: this.animal })); } catch { /* Not kept. */ }
+    // Another tab may have chosen other things in the meantime.
+    let kept: { forms?: object } = {}; try { kept = JSON.parse(localStorage.getItem(CHOSEN) ?? '{}') ?? {}; } catch { /* Start anew. */ }
+    try { localStorage.setItem(CHOSEN, JSON.stringify({ forms: { ...kept.forms, [kind]: form }, animal: this.animal })); } catch { /* Not kept. */ }
     this.setTool(kind);
   }
   /** What was chosen last time. */

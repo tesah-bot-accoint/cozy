@@ -54,6 +54,24 @@ test('pictures first opened while the graphics card was away are there the next 
   await page.click('#tool-animal'); await page.evaluate(() => (window as unknown as { g: WEBGL_lose_context }).g.restoreContext()); await page.waitForTimeout(500); await page.click('#tool-animal'); await page.click('#tool-animal');
   const pics = await page.locator('#choices canvas').evaluateAll((l) => l.map((c) => (c as HTMLCanvasElement).toDataURL())); expect(new Set(pics).size).toBe(15);
 });
+// Found in the forty-fourth review.
+test('the map has the keyboard to itself, and a key held down chooses only once', async ({ page }) => {
+  await open(page); await page.keyboard.press('t'); await page.keyboard.press('g'); await expect(page.locator('#map')).toBeVisible();
+  const on = () => page.evaluate(() => (document.activeElement as HTMLElement).dataset.region ?? document.activeElement!.id); const was = await on(); await page.keyboard.press('Tab'); expect(await on()).not.toBe(was);
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await expect(page.locator('#choices')).toBeHidden();
+  await page.keyboard.press('t'); await page.keyboard.press('Tab'); for (let i = 0; i < 5; i++) await page.keyboard.down('Enter'); await page.keyboard.up('Enter'); await expect(page.locator('#choices')).toBeHidden();
+});
+test('two windows remember what was chosen in either', async ({ page, context }) => {
+  await open(page); const other = await context.newPage(); await open(other);
+  await page.click('#tool-tree'); await page.click('#choices [data-form="6"]'); await other.click('#tool-bush'); await other.click('#choices [data-form="2"]');
+  await page.reload(); await page.waitForFunction(() => !!window.cozy); expect(await page.evaluate(() => [window.cozy.editor.forms.tree, window.cozy.editor.forms.bush])).toEqual([6, 2]);
+});
+test('every grown-up stands beside the child of the same looks', async ({ page }) => {
+  for (const [width, height] of [[1280, 720], [800, 560], [667, 375], [360, 640]]) {
+    await page.setViewportSize({ width, height }); await open(page); await page.click('#tool-person');
+    for (let i = 0; i < 6; i++) { const [a, b] = [(await page.locator(`#choices [data-form="${i}"]`).boundingBox())!, (await page.locator(`#choices [data-form="${i + 6}"]`).boundingBox())!]; expect(b.y).toBe(a.y); expect(b.x - a.x).toBeLessThan(a.width + 8); }
+  }
+});
 test('the explanations can be turned off and on, and stay so', async ({ page }) => {
   await open(page); const hint = page.locator('#hint'), tips = page.locator('#tips');
   await expect(hint).toContainText('Drag to draw walls'); await expect(tips).toHaveAttribute('aria-pressed', 'true');
