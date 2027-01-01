@@ -111,12 +111,14 @@ function touch(o: Wall, end: number, by: Wall): Touch | null {
 const midway = (w: Wall, s: number) => w.closed || Math.min(s, pathLength(w.pts) - s) > 0.3;
 /**
  * Does this end, which touches the wall `by`, really stand against a third wall? So it is where a garden wall
- * starts opposite a partition: moving the one is no reason to pull the other off the house. If that third wall moves, it takes the end along itself.
+ * starts opposite a partition: moving the one is no reason to pull the other off the house. Or a short wall links two
+ * others: what sticks out past the one is not a stub then, as its end stands on the other. If that third wall moves, it takes the end along itself.
  */
 function restsElsewhere(doc: Doc, o: Wall, end: number, by: Wall, t: Touch): boolean {
   const p = o.pts[end], firm = t.tail > JOINED || len(t.x - p[0], t.z - p[1]) <= JOINED;
-  if (firm && midway(by, t.s)) return false;
-  return doc.walls.some((q) => { if (q === o || q === by || !close(o, q)) return false; const r = touch(o, end, q); return !!r && r.tail <= TAIL && midway(q, r.s); });
+  const most = firm && midway(by, t.s) ? t.tail - 0.25 : TAIL;
+  if (most < 0) return false;
+  return doc.walls.some((q) => { if (q === o || q === by || !close(o, q)) return false; const r = touch(o, end, q); return !!r && r.tail <= most && midway(q, r.s); });
 }
 
 /** How far the spot at arc length s has moved, given the wall's new points. */

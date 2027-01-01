@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in reviews 27 to 29 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | review 29 found two faults, both fixed, in review 30 | 17 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | DONE (nothing found in review 29) | 5 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | DONE (nothing found in reviews 12 to 29) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | DONE (review 27 found a roof that differed after reloading, fixed; nothing found in reviews 28 and 29) | 6 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); review 30 found short connecting walls torn loose by a move, fixed, in review 31 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | DONE (nothing found in review 30) | 17 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | review 30 found thin splinters in openings in tight curves, fixed, in review 31 | 6 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | DONE (nothing found in reviews 12 to 30) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | DONE (review 27 found a roof that differed after reloading, fixed; nothing found in reviews 28 to 30) | 6 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -237,13 +237,21 @@ Stones, windows and doors, plants, saving and undo: nothing found (800 random sc
 - Tried first and dropped: cutting all sharp corners and finding the real ones again from the walls. Right, but 1-3 ms slower per edit, which broke the 200-wall speed test.
 - Left: a sliver of wall top, 0.035 m2, stays bare where an inner wall crosses an outer one right at a corner and another roof stands close by (1 of 800 random scenes).
 
+### Whole-app review (thirtieth review)
+Roofs, plants, saving and undo: nothing found (1,246 random sessions through the editor). Now in `tests/app24.breaker.test.ts`, seen to fail first:
+- A wall under about 1.5 m between two others, such as two houses, let go of the one when the other was moved (about half of 120 tries per length). All of it beyond the moved wall was taken for a stub sticking out. Now an end that stands on a third wall stays there. 0 of 600 tear. Fixed.
+- In round walls of about 1.5 m radius a splinter of stone stood up to 5 cm into windows and doors. The wall stands askew at the edges of the hole there, and its inner face lay further back than was cut. Fixed: 0 of 800 openings. My older test looked at points 3 cm apart and missed it; the new one measures the area.
+- Left: four separate strokes from a low camera with 7 px of aiming error fail to close a box in 41 of 230 tries (6 of 240 from the usual camera). The gaps are 0.7-1.4 m on the ground, more than the 0.66 m within which ends join.
+- Inner walls under a roof can be drawn, but not seen, moved or erased until the roof is opened. Lifting roofs is not in the brief; asked.
+- Speed: long lines across 200 huts take 18.9 ms at worst, tangles of 200 long arcs 57-125 ms, see Open issue.
+
 ## Tests that seem wrong (left for you)
 `tests/app23.breaker.test.ts`, "a shallow lean-to comes along when the house wall it stands against moves": fails. I wrote it in round 29 to count rooms, and the count is not what matters. The flattest lean-tos start with 3 or 4 rooms, as the slivers at their ends count too, and when the house wall moves 0.8 m out it passes over them. "the ends of a shallow lean-to stay on the wall that moves, and the ground between stays covered" checks the same fault by the walls and the roof, and passes. If you agree, the first one can be deleted.
 
 `e2e/save.spec.ts`, "a wall being drawn in one window survives an edit that arrives from another": fails. I wrote it in round 19 with a wrong count. While the mouse is down it expects the wall being drawn to be counted already, but a wall only enters the scene when the mouse is released. So it can only pass if the app counts unfinished walls. By your rule I left it as it is. "a drag under way goes on when an edit arrives from another window" checks the same thing with the right count, and passes. If you agree, the first one can be deleted.
 
 ## Next
-Review 30, fix what it finds, then the fresh-copy check twice in a row.
+Review 31, fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:

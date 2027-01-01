@@ -100,7 +100,18 @@ function fit(doc: Doc, w: Wall, s: number, kind: OpeningKind, id: number): Openi
   for (const e of [-half, half]) if (w.closed || (s + e >= 0 && s + e <= total)) bend = Math.max(bend, Math.abs(place(s + e)[1]));
   if (bend > 0.13) return null;
   // Where the wall turns, its face lies a little further out than half its thickness.
-  const depth = HALF * 1.03 + bend + 0.008;
+  let depth = HALF * 1.03 + bend + 0.008;
+  // In a tight curve the wall stands askew at the edges of the hole, and its inner face lies further back there.
+  for (let k = 0; k < at.length - 1; k++) for (const shift of w.closed ? [-total, 0, total] : [0]) {
+    const from = Math.max(at[k] + shift, s - half - 0.3), to = Math.min(at[k + 1] + shift, s + half + 0.3);
+    if (to - from < 1e-6) continue;
+    const [u0, v0] = place(from + 1e-7), [u1, v1] = place(to - 1e-7), e = len(u1 - u0, v1 - v0);
+    for (const side of [HALF, -HALF]) {
+      const du = (-(v1 - v0) / e) * side, dv = ((u1 - u0) / e) * side, a = u0 + du, b = u1 + du;
+      if (Math.max(a, b) < -half || Math.min(a, b) > half) continue;
+      for (const q of [a, b]) { const c = Math.max(-half, Math.min(half, q)); depth = Math.max(depth, Math.abs(v0 + dv + (Math.abs(b - a) > 1e-9 ? ((c - a) / (b - a)) * (v1 - v0) : 0)) + 0.003); }
+    }
+  }
   // Just beyond the edges the wall may bend away, but not back in front of the hole.
   const near = half + 0.7;
   for (let d = half; d < near; d += 0.1) for (const e of [d, -d]) {
