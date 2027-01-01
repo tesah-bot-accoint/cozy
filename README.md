@@ -17,7 +17,7 @@ npm run dev        # then open the address it prints
 - **Erase**: click anything to take it away.
 - **Path** and **Road**: drag on the ground for stepping stones or a brick road.
 - **Lamp**: click to put up a lamp, drag for a row. Click a lamp to take it away.
-- **Tree**, **Bush** and **Flowers**: click to plant one, drag for a row. Indoors they come in a pot.
+- **Tree**, **Bush** and **Flowers**: click to plant one, drag for a row. Indoors they come in a pot. Trees are those of the region: palms in the jungle, cacti in the desert.
 - **Animal** and **Person**: click to add one, and they go for strolls nearby. Press Animal again for another kind.
 - **Lift roofs**: takes the roofs off so you can see and build inside. Press it again to put them back.
 - **Time of day**: a day lasts ten minutes, with a sunrise and a sunset, and goes by on its own. Slide the sun to any time, and press the button beside it to hold it there. **Evening** hurries on to the night, or to the next day.

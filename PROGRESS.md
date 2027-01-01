@@ -16,7 +16,7 @@ Read this first, then continue from the first feature that is not DONE.
 | 10 | Animals (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
 | 11 | People (asked for) | DONE (review 37 found nothing in normal play) | 6 | the same as 10 |
 | 12 | Sunrise and sunset (asked for) | review 41's small finding fixed, in review 42 with 13 | 6 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
-| 13 | Landscapes and map (asked for) | built, running every test | 1 | `tests/land.test.ts`, `e2e/land.spec.ts` |
+| 13 | Landscapes and map (asked for) | built, in review 42 | 2 | `tests/land.test.ts`, `tests/region-trees.test.ts`, `e2e/land.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -351,7 +351,7 @@ Review 41 found one small fault: with the right button down first, the left one 
 Asked for: the background filled in by itself, landscapes like in real life, different in each region, and a map of it all.
 Round 1: one made-up land (`src/core/land.ts`), what is seen of it from the village (`src/core/scenery.ts`, `src/render/land.ts`) and the map (`src/app/map.ts`). Found by the tests: beaches far from any water; every click on the map went to the south-east, because the map was measured after it had closed. Both fixed.
 
-Choices: the land is invented, and the same for every seed, but follows real rules (cold north and heights, rain from the west, dry behind the mountains). The map and the view are the same land. One village at a time, which moves with all that is in it; moving can be undone and is saved. Old scenes stand in the meadows, where new ones start. Land near the board stays low, and trees draw back in front of it, so that nothing hides the village. What the Tree button plants is the same everywhere, for now.
+Choices: the land is invented, and the same for every seed, but follows real rules (cold north and heights, rain from the west, dry behind the mountains). The map and the view are the same land. One village at a time, which moves with all that is in it; moving can be undone and is saved. Old scenes stand in the meadows, where new ones start. Land near the board stays low, and trees draw back in front of it, so that nothing hides the village. The Tree button plants what grows in the region (`treesOf` in `src/render/greens.ts`, `tests/region-trees.test.ts`); planted trees change when the village moves, and keep to the room of the old ones.
 
 ## Choices made
 - A day lasts ten minutes: sunrise 1.5, day 5, sunset 1.5, night 2. It begins three minutes before sunset, goes by on its own, and can be held. By day and at night the light stands still, which is steady to build by and costs nothing to draw.

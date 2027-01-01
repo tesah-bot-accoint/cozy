@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { Thing } from '../core/doc.ts';
+import { REGIONS, regionOf, type RegionKind } from '../core/land.ts';
 import { hash } from '../core/rng.ts';
 import { POTTED, shapeOf } from '../core/things.ts';
 import type { World } from '../core/world.ts';
 import { eachGroup, forget, groupOf, lampGlass, nightOnly, shine, spotTexture } from './evening.ts';
-import { pot, POT_H, SHAPES } from './greens.ts';
+import { pot, POT_H, SHAPES, treesOf } from './greens.ts';
 import { facets, parts } from './shapes.ts';
 
 const IRON = '#3d4a55', BRASS = '#c79a52';
@@ -24,7 +25,7 @@ const lampGlow = lampGlass('#ffe0a0', '#ffb45a', 0.5, 2.4);
 /** Each group of lamps has glass of its own, because they do not all come on together. */
 const LAMPS: Model[] = eachGroup((g) => ({ body: lamp, glass: [lantern, lampGlow[g]] }));
 const POT: Model = { body: pot };
-const greens = new Map(Object.values(SHAPES).flat().map((g) => [g, { body: g } as Model]));
+const greens = new Map([...Object.values(SHAPES).flat(), ...(Object.keys(REGIONS) as RegionKind[]).flatMap(treesOf)].map((g) => [g, { body: g } as Model]));
 
 // Light is painted on: a warm pool on the ground and a halo. Real lights would make a street of lamps slow.
 const spot = spotTexture();
@@ -62,10 +63,11 @@ export class ThingLayer {
     // Sort by model: each is drawn in one go, however many there are.
     const sets = new Map<Model, { t: Thing; size: number; y: number }[]>();
     const sort = (m: Model, t: Thing, size = 1, y = 0) => { const q = sets.get(m); if (q) q.push({ t, size, y }); else sets.set(m, [{ t, size, y }]); };
+    const trees = treesOf(regionOf(world.doc));
     for (const t of world.things()) {
       if (t.kind === 'lamp') { sort(LAMPS[groupOf(t.id)], t); continue; }
       if (!isGreen(t.kind)) continue;
-      const { size, indoors } = world.stature(t), shapes = SHAPES[t.kind], m = greens.get(shapes[shapeOf(t)])!;
+      const { size, indoors } = world.stature(t), shapes = t.kind === 'tree' ? trees : SHAPES[t.kind], m = greens.get(shapes[shapeOf(t)])!;
       if (indoors) { sort(POT, t, t.kind === 'tree' ? 1.15 : 1); sort(m, t, size * POTTED, t.kind === 'flowers' ? POT_H - 0.03 : POT_H); } else sort(m, t, size);
     }
     const add = (o: THREE.Object3D) => { this.parent.add(o); this.shown.push(o); };
