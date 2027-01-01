@@ -5,7 +5,7 @@ import { BOARD, Ground, natural } from '../src/core/ground.ts';
 import { spotIn } from '../src/core/land.ts';
 import { STRIDE } from '../src/core/stones.ts';
 import { World } from '../src/core/world.ts';
-import { mulberry } from './helpers.ts';
+import { averageStoneSize, mulberry } from './helpers.ts';
 
 const box = (x: number, z: number, w: number, d: number): Pt[] => [[x, z], [x + w, z], [x + w, z + d], [x, z + d]];
 /** Two houses on a mountainside with a wall between them, on the bank. */
@@ -22,6 +22,40 @@ describe('stones on ground that bends', () => {
     }
     expect(before).toBeGreaterThan(0.03); expect(after).toBeLessThanOrEqual(CLOSE + 1e-6);
   });
+  // Found in the forty-eighth review: stones overlapped by up to 2.4 mm where the ground bends.
+  it('one course never sinks into the one below, and no joint opens further than 5% of a stone', () => {
+    const g = new Ground(), rnd = mulberry(5), bad: string[] = []; let seen = 0;
+    for (let n = 0; n < 48; n++) {
+      const region = (['desert', 'mountains', 'snow', 'savanna'] as const)[n % 4], place = spotIn(region); let d: Doc = { ...emptyDoc(7), place };
+      for (let i = 0; i < 6; i++) { const r = rnd() * 24, a = rnd() * 6.28, x = r * Math.cos(a), z = r * Math.sin(a), b = rnd() * 6.28, l = 4 + rnd() * 7; d = i % 2 ? addWall(d, box(x, z, 4 + rnd() * 5, 4 + rnd() * 4), true) : addWall(d, [[x, z], [x + l * Math.cos(b), z + l * Math.sin(b)]], false); }
+      const w = new World(); w.setDoc(d); g.show(place, w.roofs()); const limit = 0.05 * averageStoneSize(w.stones());
+      for (const m of w.meshes.values()) {
+        const b = bend(m.v, m.i, STRIDE, (x, z) => g.at(x, z)); if (!b) continue;
+        // Level faces as they are drawn: tops and undersides.
+        const caps: { p: number[][]; up: boolean; area: number }[] = [];
+        for (let k = 0; k < b.i.length; k += 3) {
+          const o = [0, 1, 2].map((j) => b.i[k + j] * STRIDE), ny = b.v[o[0] + 4]; if (Math.abs(ny) < 0.9) continue;
+          const p = o.map((q) => [b.v[q], b.v[q + 1], b.v[q + 2], b.v[q + 1] + g.at(b.v[q], b.v[q + 2])]), area = (p[1][0] - p[0][0]) * (p[2][2] - p[0][2]) - (p[1][2] - p[0][2]) * (p[2][0] - p[0][0]);
+          if (Math.abs(area) > 1e-7) caps.push({ p, up: ny > 0, area });
+        }
+        const under = caps.filter((c) => !c.up);
+        for (const c of caps) {
+          if (!c.up || rnd() > 0.3) continue;
+          let u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+          const mix = (k: number) => (1 - u - v) * c.p[0][k] + u * c.p[1][k] + v * c.p[2][k], x = mix(0), z = mix(2);
+          for (const e of under) {
+            if (e.p[0][1] < c.p[0][1] - 1e-4 || e.p[0][1] > c.p[0][1] + 0.05) continue;
+            const f = (i: number, j: number) => ((e.p[j][0] - e.p[i][0]) * (z - e.p[i][2]) - (e.p[j][2] - e.p[i][2]) * (x - e.p[i][0])) / e.area, q = [f(1, 2), f(2, 0), f(0, 1)];
+            if (Math.min(...q) < 0) continue;
+            const apart = q[0] * e.p[0][3] + q[1] * e.p[1][3] + q[2] * e.p[2][3] - mix(3); seen++;
+            if (apart < 0 || apart > limit) bad.push(`${region} ${x.toFixed(2)}, ${z.toFixed(2)}: ${(apart * 1000).toFixed(1)} mm`);
+            break;
+          }
+        }
+      }
+    }
+    expect(bad).toEqual([]); expect(seen).toBeGreaterThan(1000);
+  }, 60_000);
   // Found in the forty-seventh review: an ordinary wall near a house froze the page.
   it('need little work wherever a wall and a house stand', () => {
     const place = spotIn('mountains'), g = new Ground(), slow: string[] = [], rnd = mulberry(47);
