@@ -12,11 +12,20 @@ export const THINGS: Record<ThingKind, { r: number; foot: number; h: number; wid
   tree: { r: 1.15, foot: 0.25, h: 3.6, wide: 0.6, gap: 2.8, crown: 1.1, slim: 0.45 },
   bush: { r: 0.55, foot: 0.45, h: 0.95, wide: 0.5, gap: 1.25, crown: 0.58, slim: 0.25 },
   flowers: { r: 0.45, foot: 0.45, h: 0.45, wide: 0.45, gap: 1, crown: 0.48, slim: 0.2 },
+  cat: { r: 0.3, foot: 0, h: 0.5, wide: 0.3, gap: 1.6, crown: 0.3, slim: 0.2 },
+  dog: { r: 0.36, foot: 0, h: 0.65, wide: 0.36, gap: 1.8, crown: 0.36, slim: 0.25 },
+  hen: { r: 0.25, foot: 0, h: 0.45, wide: 0.27, gap: 1.4, crown: 0.25, slim: 0.17 },
+  sheep: { r: 0.48, foot: 0, h: 0.9, wide: 0.45, gap: 2.2, crown: 0.48, slim: 0.33 },
+  rabbit: { r: 0.25, foot: 0, h: 0.45, wide: 0.27, gap: 1.4, crown: 0.25, slim: 0.17 },
+  person: { r: 0.34, foot: 0, h: 1.5, wide: 0.34, gap: 1.8, crown: 0.34, slim: 0.24 },
 };
 export const KINDS = Object.keys(THINGS) as ThingKind[];
 /** Things that grow. Indoors they stand in a pot, this much smaller. */
 export const GREENS: readonly ThingKind[] = ['tree', 'bush', 'flowers'];
 export const POTTED = 0.5;
+export const ANIMALS: readonly ThingKind[] = ['cat', 'dog', 'hen', 'sheep', 'rabbit'];
+/** Those that stroll around the place where they were put. */
+export const WALKERS: readonly ThingKind[] = [...ANIMALS, 'person'];
 /** How far a thing may step aside to find room. */
 const ASIDE = 1.9;
 const EDGE = WORLD_RADIUS - 0.5;
@@ -91,11 +100,11 @@ export function stature({ id, kind, x, z }: Thing, walls: readonly { ax: number;
 }
 
 /** The first thing on a line of sight from o in direction d, and how far along it is. */
-export function pickThing(doc: Doc, o: readonly [number, number, number], d: readonly [number, number, number]): { thing: Thing; t: number } | null {
+export function pickThing(doc: Doc, o: readonly [number, number, number], d: readonly [number, number, number], where: (t: Thing) => { x: number; z: number } = (t) => t): { thing: Thing; t: number } | null {
   let best: { thing: Thing; t: number } | null = null;
   const flat = d[0] * d[0] + d[2] * d[2];
   for (const thing of standing(doc)) {
-    const { h, wide } = THINGS[thing.kind], X = thing.x - o[0], Z = thing.z - o[2];
+    const { h, wide } = THINGS[thing.kind], at = where(thing), X = at.x - o[0], Z = at.z - o[2];
     // Closest to its middle line, but no higher than its top and not under the ground.
     let t = flat > 1e-9 ? (X * d[0] + Z * d[2]) / flat : 0;
     if (Math.abs(d[1]) > 1e-9) { const a = (h - o[1]) / d[1], b = -o[1] / d[1]; t = Math.max(Math.min(a, b), Math.min(Math.max(a, b), t)); } else if (o[1] < 0 || o[1] > h) continue;

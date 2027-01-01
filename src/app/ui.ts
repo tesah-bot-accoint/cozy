@@ -1,6 +1,8 @@
+import { ANIMALS } from '../core/things.ts';
 import type { Editor, Tool } from './editor.ts';
 import type { Storage } from './storage.ts';
 
+const animal = (name: string, next: string) => `Click to add a ${name}, and it goes for a stroll. Press the button again for a ${next}. Click a ${name} to take it away.`;
 const HINTS: Record<Tool, string> = {
   build: 'Drag to draw walls. Click one low for a door, higher for a window. Right-drag to turn.',
   move: 'Drag a wall to slide or bend it, a corner to move just that. Drag a path to slide it, its end to stretch it.',
@@ -11,6 +13,8 @@ const HINTS: Record<Tool, string> = {
   tree: 'Click to plant a tree, drag for a row. Click a tree to take it away.',
   bush: 'Click to plant a bush, drag for a hedge. Click a bush to take it away.',
   flowers: 'Click for a bed of flowers, drag for a row. Click one to take it away.',
+  cat: animal('cat', 'dog'), dog: animal('dog', 'hen'), hen: animal('hen', 'sheep'), sheep: animal('sheep', 'rabbit'), rabbit: animal('rabbit', 'cat'),
+  person: 'Click to add someone, and they go for a stroll. Click someone to take them away.',
 };
 
 export function buildUi(editor: Editor, storage: Storage) {
@@ -22,7 +26,7 @@ export function buildUi(editor: Editor, storage: Storage) {
     parent.append(b);
     return b;
   };
-  const tool: Record<Tool, HTMLButtonElement> = {
+  const tool: Partial<Record<Tool, HTMLButtonElement>> = {
     build: button(tools, 'tool-build', 'Build', 'Build (B)', () => editor.setTool('build')),
     move: button(tools, 'tool-move', 'Move', 'Move (M)', () => editor.setTool('move')),
     erase: button(tools, 'tool-erase', 'Erase', 'Erase (E)', () => editor.setTool('erase')),
@@ -33,6 +37,8 @@ export function buildUi(editor: Editor, storage: Storage) {
     bush: button(extras, 'tool-bush', 'Bush', 'Bush (U)', () => editor.setTool('bush')),
     flowers: button(extras, 'tool-flowers', 'Flowers', 'Flower bed (F)', () => editor.setTool('flowers')),
   };
+  const animals = button(extras, 'tool-animal', 'Animal', 'Animal (A): press again for another one', () => editor.nextAnimal());
+  tool.person = button(extras, 'tool-person', 'Person', 'Person (H)', () => editor.setTool('person'));
   const lift = button(actions, 'lift', 'Lift roofs', 'Take the roofs off to build inside, or put them back (R)', () => editor.liftRoofs());
   const evening = button(actions, 'evening', 'Evening', 'Light the lamps, or bring back the day (V)', () => editor.setEvening());
   const undo = button(actions, 'undo', 'Undo', 'Undo (Ctrl+Z)', () => editor.undo());
@@ -46,7 +52,9 @@ export function buildUi(editor: Editor, storage: Storage) {
   button(actions, 'open', 'Open', 'Open a saved scene', () => file.click());
   editor.onChange = () => {
     storage.touch();
-    for (const t of Object.keys(tool) as Tool[]) tool[t].setAttribute('aria-pressed', String(editor.tool === t));
+    for (const t of Object.keys(tool) as Tool[]) tool[t]!.setAttribute('aria-pressed', String(editor.tool === t));
+    const pet = (ANIMALS as string[]).includes(editor.tool);
+    animals.setAttribute('aria-pressed', String(pet)); animals.textContent = pet ? editor.tool[0].toUpperCase() + editor.tool.slice(1) : 'Animal';
     undo.disabled = !editor.history.canUndo; redo.disabled = !editor.history.canRedo; clear.disabled = editor.empty;
     lift.setAttribute('aria-pressed', String(editor.view.lifted));
     evening.setAttribute('aria-pressed', String(editor.view.evening));

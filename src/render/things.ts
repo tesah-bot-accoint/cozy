@@ -18,6 +18,7 @@ const lamp = parts([
 const lantern = tube(0.13, 0.1, 0.28, 6).translate(0, 1.73, 0);
 
 const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
+const isGreen = (k: string): k is keyof typeof SHAPES => k in SHAPES;
 interface Model { body: THREE.BufferGeometry; glass?: [THREE.BufferGeometry, THREE.Material] }
 const LAMP: Model = { body: lamp, glass: [lantern, lampGlass('#ffe0a0', '#ffb45a', 0.5, 2.4)] };
 const POT: Model = { body: pot };
@@ -41,6 +42,7 @@ export class ThingLayer {
     const sort = (m: Model, t: Thing, size = 1, y = 0) => { const q = sets.get(m); if (q) q.push({ t, size, y }); else sets.set(m, [{ t, size, y }]); };
     for (const t of world.things()) {
       if (t.kind === 'lamp') { sort(LAMP, t); continue; }
+      if (!isGreen(t.kind)) continue;
       const { size, indoors } = world.stature(t), shapes = SHAPES[t.kind], m = greens.get(shapes[Math.floor(hash(t.id, 93) * shapes.length)])!;
       if (indoors) { sort(POT, t, t.kind === 'tree' ? 1.15 : 1); sort(m, t, size * POTTED, t.kind === 'flowers' ? POT_H - 0.03 : POT_H); } else sort(m, t, size);
     }

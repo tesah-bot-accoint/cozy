@@ -13,6 +13,7 @@ import { hash } from './rng.ts';
 import { openOpenings, type Opening } from './openings.ts';
 import { LaneMap, onLane, pave, pieces, type Paving, type PavingPiece } from './lanes.ts';
 import { SPREAD, standing, stature, THINGS, type Stature } from './things.ts';
+import { plan, ROAM, type Route } from './walkers.ts';
 import { climb, growGround, IVY_REACH, LEAF, meadow, roots, type Ground, type Meadow, type Plant, type Root } from './plants.ts';
 import { NT, Rooms } from './rooms.ts';
 import { Roofs, type Roof } from './roof.ts';
@@ -76,6 +77,15 @@ export class World {
   private thingList: readonly Thing[] = [];
   /** Lamps and the like, without those that a wall has taken the place of. */
   things(): readonly Thing[] { return this.thingList; }
+  private routes = new Map<Thing, Route>();
+  private planned: { walls: unknown; things: unknown } = { walls: null, things: null };
+  /** Where an animal or a person walks. Worked out when asked for. */
+  route(t: Thing): Route {
+    if (this.planned.walls !== this.doc.walls || this.planned.things !== this.thingList) { this.routes.clear(); this.planned = { walls: this.doc.walls, things: this.thingList }; }
+    let r = this.routes.get(t);
+    if (!r) this.routes.set(t, (r = plan(this.doc.seed, t, this.thingList, [...new Set(this.gather(t.x, t.z, ROAM + 0.8))])));
+    return r;
+  }
   private statures = new Map<Thing, Stature>();
   stature(t: Thing): Stature { return this.statures.get(t)!; }
   paving(): PavingPiece[] { return [...this.lanes.keys()].sort((a, b) => a - b).flatMap((t) => pieces(this.lanes.get(t)!)); }

@@ -3,7 +3,7 @@ import { addLane, addOpening, addWall, emptyDoc, removeLane, removeOpening, remo
 import { findRoom } from '../core/openings.ts';
 import { strokeToPath } from '../core/stroke.ts';
 import { dragLane, laneAt, strokeToLane } from '../core/lanes.ts';
-import { addRow, addThing, KINDS, moveThing, pickThing, removeThing } from '../core/things.ts';
+import { addRow, addThing, ANIMALS, KINDS, moveThing, pickThing, removeThing } from '../core/things.ts';
 import { dragWall } from '../core/move.ts';
 import { WorldPool } from '../core/pool.ts';
 import { warmUp } from '../core/warmup.ts';
@@ -97,7 +97,8 @@ export class Editor {
     if (g && g.hit && same(g.base) !== same(h.doc)) this.cancel();
     const road = (d: Doc) => d.lanes.find((l) => l.id === g!.lane?.id);
     if (this.g?.lane && JSON.stringify(road(this.g.base)) !== JSON.stringify(road(h.doc))) this.cancel();
-    if (this.g?.thing && h.doc.things.find((t) => t.id === this.g!.thing!.id)?.x !== this.g.thing.x) this.cancel();
+    const thing = (d: Doc) => JSON.stringify(d.things.find((t) => t.id === this.g?.thing?.id));
+    if (this.g?.thing && thing(this.g.base) !== thing(h.doc)) this.cancel();
     this.history = h;
     if (this.g) this.g.base = this.doc;
     this.show(this.g?.moved ? this.result(this.g) : this.doc); this.onChange();
@@ -113,6 +114,9 @@ export class Editor {
   liftRoofs(off = !this.view.lifted) { this.cancel(); this.view.lifted = off; this.onChange(); }
   /** Day or evening. Not an edit either. */
   setEvening(on = !this.view.evening) { this.view.evening = on; this.onChange(); }
+  /** The animal to put down next; asked again while it is in hand, another one. */
+  nextAnimal() { const i = (ANIMALS as string[]).indexOf(this.tool); this.animal = i < 0 ? this.animal : ANIMALS[(i + 1) % ANIMALS.length]; this.setTool(this.animal); }
+  private animal: ThingKind = ANIMALS[0];
   setTool(t: Tool) { this.cancel(); this.tool = t; this.onChange(); }
 
   /** First point where the pointer's ray enters a wall. */
@@ -177,11 +181,12 @@ export class Editor {
 
   /** The lamp, tree and so on in front of the pointer, unless a wall or a roof hides it. */
   private pickThing(e: { clientX: number; clientY: number }) {
-    const { origin: o, direction: d } = this.view.rayAt(e.clientX, e.clientY), q = pickThing(this.doc, [o.x, o.y, o.z], [d.x, d.y, d.z]);
+    const { origin: o, direction: d } = this.view.rayAt(e.clientX, e.clientY), q = pickThing(this.doc, [o.x, o.y, o.z], [d.x, d.y, d.z], (t) => this.view.where(t));
     if (!q) return null;
+    const now = this.view.where(q.thing);
     const at = { wall: 0, s: 0, x: o.x + d.x * q.t, y: o.y + d.y * q.t, z: o.z + d.z * q.t }, wall = this.pick(e.clientX, e.clientY);
     if (wall && Math.hypot(wall.x - o.x, wall.y - o.y, wall.z - o.z) < q.t || this.behindRoof(e.clientX, e.clientY, at)) return null;
-    return { id: q.thing.id, x: q.thing.x, z: q.thing.z, y: at.y };
+    return { id: q.thing.id, x: now.x, z: now.z, y: at.y };
   }
   /** Put down a lamp, tree and so on, or take away the one that is there. */
   private place(g: Gesture, kind: ThingKind, e: PointerEvent) {
@@ -281,6 +286,8 @@ export class Editor {
     if (k === '7' || k === 't') this.setTool('tree');
     if (k === '8' || k === 'u') this.setTool('bush');
     if (k === '9' || k === 'f') this.setTool('flowers');
+    if ((k === '0' || k === 'a') && !e.repeat) this.nextAnimal();
+    if (k === 'h') this.setTool('person');
     if (k === 'v' && !e.repeat) this.setEvening();
     if (k === 'r' && !e.repeat) this.liftRoofs();
   }

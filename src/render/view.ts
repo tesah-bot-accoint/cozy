@@ -11,6 +11,8 @@ import { OpeningLayer } from './openings.ts';
 import { growth, PlantLayer } from './plants.ts';
 import { RoofLayer } from './roofs.ts';
 import { ThingLayer } from './things.ts';
+import { stroll, WalkerLayer } from './walkers.ts';
+import type { Thing } from '../core/doc.ts';
 
 /** The meshes of one World. Worlds waiting in the pool keep theirs, hidden. */
 class Layer {
@@ -23,6 +25,7 @@ class Layer {
   readonly plants = new PlantLayer(this.group);
   readonly lanes = new LaneLayer(this.group);
   readonly things = new ThingLayer(this.group);
+  readonly walkers = new WalkerLayer(this.group);
   constructor() { this.group.add(this.attic); }
 }
 
@@ -65,7 +68,7 @@ export class View {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
-    growth.instant = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    growth.instant = stroll.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.scene.background = DAY.haze.clone();
     this.scene.fog = new THREE.Fog(DAY.haze.clone(), 60, 170);
     this.scene.add(this.sky);
@@ -139,6 +142,8 @@ export class View {
     for (const t of news.tiles) this.stoneTile(layer, t, world.meshes.get(t));
     if (news.roofs) layer.roofs.show(world.roofs());
     if (news.things) layer.things.show(world);
+    // A new wall changes walks as well.
+    if (news.things || news.tiles.size) layer.walkers.show(world);
     if (news.lanes.size) layer.lanes.show(world, news.lanes);
     if (news.openings) layer.openings.show(world.openings());
     if (news.meadow) layer.plants.meadow(world.meadow, world);
@@ -160,6 +165,9 @@ export class View {
     else { mesh = new THREE.Mesh(g, this.stoneMat); mesh.castShadow = mesh.receiveShadow = true; stones.set(t, mesh); group.add(mesh); }
   }
 
+  /** Where a thing is right now: animals and people may be out for a walk. */
+  where(t: Thing): { x: number; z: number } { return this.layer?.walkers.where(t) ?? t; }
+
   redraw() { this.dirty = true; this.renderer.shadowMap.needsUpdate = true; }
 
   private slow = 0;
@@ -168,11 +176,13 @@ export class View {
   /** Let everything that is still growing be fully grown. */
   ripen() { growth.now.value = Math.max(growth.now.value, growth.until); this.dirty = true; }
   private last = performance.now();
+  private stepped = 0;
   private frame() {
     // Long pauses between frames do not make plants jump.
     const now = performance.now(), step = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     if (growth.now.value < growth.until) { growth.now.value += step; this.dirty = true; }
+    if (this.layer?.walkers.moving) { stroll.now += step; if (now - this.stepped > 30) { this.stepped = now; this.layer.walkers.step(); this.dirty = true; } }
     if (!this.dirty) return;
     this.dirty = false;
     const t = performance.now();

@@ -10,7 +10,7 @@ export interface OpeningRef { readonly id: number; readonly wall: number; readon
 export type LaneKind = 'path' | 'brick';
 export interface Lane { readonly id: number; readonly kind: LaneKind; readonly pts: readonly Pt[]; readonly closed: boolean }
 /** Something that stands on the board by itself. */
-export type ThingKind = 'lamp' | 'tree' | 'bush' | 'flowers';
+export type ThingKind = 'lamp' | 'tree' | 'bush' | 'flowers' | 'cat' | 'dog' | 'hen' | 'sheep' | 'rabbit' | 'person';
 export interface Thing { readonly id: number; readonly kind: ThingKind; readonly x: number; readonly z: number }
 export interface Doc {
   readonly seed: number;
