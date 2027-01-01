@@ -21,7 +21,7 @@ export interface Scenery {
 const clamp = (t: number) => Math.max(0, Math.min(1, t)), step = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const EDGE = WORLD_RADIUS + 2;
 /** Land near the board stays below the line along which someone looks at it from outside. */
-const cap = (r: number) => (r < 126 ? 0.07 * Math.max(0, r - EDGE - 6) : 5.5 + (r - 126) * 1.1);
+const cap = (r: number) => (r < EDGE + 86 ? 0.07 * Math.max(0, r - EDGE - 6) : 5.5 + (r - EDGE - 86) * 1.1);
 const FLAT = -0.3;
 
 const rgb = (s: string) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255);
@@ -65,7 +65,11 @@ export function scenery(place: Pt): Scenery {
 function make([px, pz]: Pt): Scenery {
   const level = heightAt(px, pz), here = landAt(px, pz).kind, felt = rgb(REGIONS[here === 'water' ? 'meadow' : here].felt);
   const close = natural([px, pz]), height = (x: number, z: number) => {
-    const r = Math.hypot(x, z), h = heightAt(px + x, pz + z), slow = step(EDGE + 5, 130, r);
+    // The land to build on is dry. From its edge on, water is where it is on the map.
+    const r = Math.hypot(x, z), h = heightAt(px + x, pz + z), s = step(2.5, 0, h) * step(EDGE - 5, EDGE - 2, r), y = dry(x, z);
+    return y + Math.min(0, h - level - y) * s;
+  }, dry = (x: number, z: number) => {
+    const r = Math.hypot(x, z), h = heightAt(px + x, pz + z), slow = step(EDGE + 5, EDGE + 90, r);
     // Hills rise slowly from the board, but water begins where it is on the map.
     const t = slow + (step(EDGE + 2, EDGE + 22, r) - slow) * step(2.5, 0, h);
     const far = Math.min(cap(r) + FLAT, FLAT + (h - level - FLAT) * t), away = step(EDGE + 1, EDGE + 24, r), edge = Math.min(1, EDGE / r);
@@ -79,7 +83,7 @@ function make([px, pz]: Pt): Scenery {
     const e = 4 + r * 0.012, steep = Math.hypot(height(x + e, z) - y, height(x, z + e) - y) / e;
     // Borders between regions are soft.
     const c = [0, 0, 0]; for (let q = 0; q < 3; q++) { const b = q * 2.1 + hash(i, j, 7) * 6, v = colorAt(px + x + Math.cos(b) * (3 + r * 0.04), pz + z + Math.sin(b) * (3 + r * 0.04), steep); for (let m = 0; m < 3; m++) c[m] += v[m] / 3; }
-    const near = step(44, 62, r); for (let m = 0; m < 3; m++) c[m] = felt[m] + (c[m] - felt[m]) * near;
+    const near = step(EDGE + 4, EDGE + 22, r); for (let m = 0; m < 3; m++) c[m] = felt[m] + (c[m] - felt[m]) * near;
     const shade = near < 0.5 ? 1 : 0.95 + 0.1 * hash(i, j, 3); for (let m = 0; m < 3; m++) ground.color[k * 3 + m] = Math.min(1, c[m] * shade);
   }
   /** Height of the ground as it is drawn, between its points. */
@@ -97,7 +101,7 @@ function make([px, pz]: Pt): Scenery {
   };
   // Wild plants stand where they stand, wherever you look from: their spots belong to the land. Far away there are fewer and larger ones.
   const growth: Growth[] = [];
-  for (const [cell, from, to, big, salt] of [[9, WORLD_RADIUS + 10, 150, 1, 500], [15, 150, 330, 1.5, 600]]) {
+  for (const [cell, from, to, big, salt] of [[9, WORLD_RADIUS + 10, EDGE + 90, 1, 500], [15, EDGE + 90, EDGE + 260, 1.5, 600]]) {
     for (let i = Math.floor((px - to) / cell); i <= (px + to) / cell; i++) for (let j = Math.floor((pz - to) / cell); j <= (pz + to) / cell; j++) {
       const h = (k: number) => hash(i, j, salt + k), wx = (i + 0.1 + 0.8 * h(0)) * cell, wz = (j + 0.1 + 0.8 * h(1)) * cell, x = wx - px, z = wz - pz, r = Math.hypot(x, z);
       if (r < from || r >= to) continue;

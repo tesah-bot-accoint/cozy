@@ -22,6 +22,7 @@ npm run dev        # opens the game in your browser; if it is running already, o
 - **Lift roofs**: takes the roofs off so you can see and build inside. Press it again to put them back.
 - **Time of day**: a day lasts ten minutes, with a sunrise and a sunset, and goes by on its own. Slide the sun to any time, and press the button beside it to hold it there. **Evening** hurries on to the night, or to the next day.
 - **Tips**: shows or hides the explanations at the bottom (key I). Your choice is remembered.
+- **Room to build**: the land is 200 metres across. Arrow keys travel over it, the wheel zooms.
 - **Hills**: the ground has hills and hollows. Walls and roads follow them, and the ground makes itself level under a house when you let go of the mouse.
 - **Map**: the village stands in a land of meadows, forests, mountains, snow, desert and jungle, which you see all around it. Click anywhere on the map, or choose a region, to move the village there.
 - Right-drag turns the board, the wheel zooms, Ctrl+Z undoes.

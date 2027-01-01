@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { lifted, onGround } from './lift.ts';
 import { hash } from '../core/rng.ts';
+import { GRID_HALF, TILE } from '../core/constants.ts';
+import { NT } from '../core/rooms.ts';
 import { LEAF, type Field, type Meadow } from '../core/plants.ts';
 import type { World } from '../core/world.ts';
 
@@ -66,12 +68,13 @@ grown = 1. - pow(1. - grown, 3.); vec3 up = vec3(0., 1., 0.); ${place} vUp = nor
   return lifted(m);
 }
 const TURN = 'float ca = cos(spot.z), sa = sin(spot.z); transformed.xz = mat2(ca, sa, -sa, ca) * transformed.xz;';
+const FADE = '(1. - smoothstep(58., 75., distance(spot.xy, cameraPosition.xz)))';
 /** Grass is paler or greener from region to region. */
 const blade = { value: new THREE.Color('#ffffff') };
 export const tintGrass = (c: string) => blade.value.set(c);
-const grassMat = plantMaterial('attribute vec4 spot; attribute float tone;', `${TURN} transformed *= grown * spot.w; transformed.xz += spot.xy;`, 'vColor.rgb *= mix(vec3(.82, .95, .95), vec3(1.12, 1.05, .85), tone) * uBlade;');
+const grassMat = plantMaterial('attribute vec4 spot; attribute float tone;', `${TURN} transformed *= grown * spot.w * ${FADE}; transformed.xz += spot.xy;`, 'vColor.rgb *= mix(vec3(.82, .95, .95), vec3(1.12, 1.05, .85), tone) * uBlade;');
 const PETALS = ['#f6e7d8', '#e98a7b', '#f2bd5c', '#a48fd8', '#e7a3c4'].map((c) => `vec3(${rgb(c).map((v) => v.toFixed(3))})`);
-const flowerMat = plantMaterial('attribute vec4 spot; attribute float tone;', `${TURN} transformed *= grown * spot.w; transformed.xz += spot.xy;`,
+const flowerMat = plantMaterial('attribute vec4 spot; attribute float tone;', `${TURN} transformed *= grown * spot.w * ${FADE}; transformed.xz += spot.xy;`,
   `vec3 petal = tone < .3 ? ${PETALS[0]} : tone < .5 ? ${PETALS[1]} : tone < .7 ? ${PETALS[2]} : tone < .86 ? ${PETALS[3]} : ${PETALS[4]};
 if (color.r < 0.) vColor.rgb = vec3(.95, .62, .16); else if (color.r > .99) vColor.rgb = petal;`);
 const ivyMat = plantMaterial('attribute vec3 at; attribute vec4 lean; attribute float tone;', `float ca = cos(lean.w), sa = sin(lean.w);
@@ -91,27 +94,45 @@ function add(parent: THREE.Group, g: THREE.InstancedBufferGeometry, m: THREE.Mat
 /** When something that starts coming up now is due, with a small random delay. */
 const due = (delay: number) => { if (growth.instant) return -100; growth.until = Math.max(growth.until, growth.now.value + delay + GROW); return growth.now.value + delay; };
 
-/** One kind of ground plant: every spot has its place in the buffer, whether it is up or not. */
+/** Grass this far away is too small to see. It is drawn in patches of so many tiles, and only the near ones. */
+const SEEN = 75, PATCH = 4, ACROSS = Math.ceil(NT / PATCH);
+interface Patch { mesh: THREE.Mesh; born: THREE.InstancedBufferAttribute; x: number; z: number }
+/** One kind of ground plant: every spot has its place in a buffer, whether it is up or not. */
 class Bed {
-  private mesh: THREE.Mesh | null = null;
-  private born!: THREE.InstancedBufferAttribute;
+  private patches: (Patch | null)[] = [];
+  /** Where the spots of a tile begin in the buffer of its patch. */
+  private from = new Int32Array(NT * NT);
   private field!: Field;
   constructor(private parent: THREE.Group, private kind: 'grass' | 'flowers', private mat: THREE.Material) {}
 
   reset(f: Field) {
-    if (this.mesh) { this.parent.remove(this.mesh); this.mesh.geometry.dispose(); }
-    const n = f.x.length, g = instanced(SHAPES[this.kind]), spot = new Float32Array(n * 4);
-    for (let i = 0; i < n; i++) { spot[i * 4] = f.x[i]; spot[i * 4 + 1] = f.z[i]; spot[i * 4 + 2] = f.tone[i] * 40; spot[i * 4 + 3] = 0.65 + 0.4 * f.size[i]; }
-    put(g, 'spot', spot, 4); put(g, 'tone', f.tone, 1);
-    this.born = put(g, 'born', new Float32Array(n).fill(HIDDEN), 1); this.born.setUsage(THREE.DynamicDrawUsage);
-    g.instanceCount = n;
-    this.mesh = add(this.parent, g, this.mat); this.mesh.frustumCulled = false;
-    this.field = f;
+    for (const p of this.patches) if (p) { this.parent.remove(p.mesh); p.mesh.geometry.dispose(); }
+    this.patches = []; this.field = f;
+    for (let u = 0; u < ACROSS; u++) for (let v = 0; v < ACROSS; v++) {
+      const tiles: number[] = []; let n = 0;
+      for (let i = u * PATCH; i < Math.min(NT, (u + 1) * PATCH); i++) for (let j = v * PATCH; j < Math.min(NT, (v + 1) * PATCH); j++) { const t = i * NT + j; tiles.push(t); this.from[t] = n; n += f.start[t + 1] - f.start[t]; }
+      if (!n) { this.patches.push(null); continue; }
+      const g = instanced(SHAPES[this.kind]), spot = new Float32Array(n * 4), tone = new Float32Array(n);
+      let k = 0;
+      for (const t of tiles) for (let i = f.start[t]; i < f.start[t + 1]; i++, k++) { spot[k * 4] = f.x[i]; spot[k * 4 + 1] = f.z[i]; spot[k * 4 + 2] = f.tone[i] * 40; spot[k * 4 + 3] = 0.65 + 0.4 * f.size[i]; tone[k] = f.tone[i]; }
+      put(g, 'spot', spot, 4); put(g, 'tone', tone, 1);
+      const born = put(g, 'born', new Float32Array(n).fill(HIDDEN), 1); born.setUsage(THREE.DynamicDrawUsage);
+      g.instanceCount = n;
+      const size = PATCH * TILE, x = (u + 0.5) * size - GRID_HALF, z = (v + 0.5) * size - GRID_HALF;
+      // Tall enough for any hill below it.
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, 2, z), size * 0.75 + 7);
+      const mesh = add(this.parent, g, this.mat); mesh.frustumCulled = true;
+      this.patches.push({ mesh, born, x, z });
+    }
+  }
+  look(x: number, z: number) { for (const p of this.patches) if (p) p.mesh.visible = Math.hypot(p.x - x, p.z - z) < SEEN + PATCH * TILE * 0.7;
   }
   show(up: Uint8Array, t: number) {
-    const f = this.field, a = f.start[t], b = f.start[t + 1], born = this.born.array;
-    for (let i = a; i < b; i++) if (!up[i]) born[i] = HIDDEN; else if (born[i] === HIDDEN) born[i] = due(f.size[i] * 0.9);
-    if (b > a) { this.born.addUpdateRange(a, b - a); this.born.needsUpdate = true; }
+    const f = this.field, a = f.start[t], b = f.start[t + 1], p = this.patches[Math.floor(Math.floor(t / NT) / PATCH) * ACROSS + Math.floor((t % NT) / PATCH)];
+    if (b === a || !p) return;
+    const born = p.born.array, o = this.from[t] - a;
+    for (let i = a; i < b; i++) if (!up[i]) born[o + i] = HIDDEN; else if (born[o + i] === HIDDEN) born[o + i] = due(f.size[i] * 0.9);
+    p.born.addUpdateRange(o + a, b - a); p.born.needsUpdate = true;
   }
 }
 
@@ -120,6 +141,8 @@ export class PlantLayer {
   private ivy = new Map<number, { mesh: THREE.Mesh; born: Map<number, number> }>();
   constructor(private parent: THREE.Group) { this.beds = { grass: new Bed(parent, 'grass', grassMat), flowers: new Bed(parent, 'flowers', flowerMat) }; }
 
+  /** Which grass can be seen from here? */
+  look(x: number, z: number) { this.beds.grass.look(x, z); this.beds.flowers.look(x, z); }
   meadow(m: Meadow, world: World) {
     for (const k of ['grass', 'flowers'] as const) { this.beds[k].reset(m[k]); for (let t = 0; t < m[k].start.length - 1; t++) this.beds[k].show(world.up[k], t); }
   }

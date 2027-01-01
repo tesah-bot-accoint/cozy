@@ -124,7 +124,7 @@ export class View {
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.mouseButtons = { LEFT: null as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.touches = { ONE: null as unknown as THREE.TOUCH, TWO: THREE.TOUCH.DOLLY_ROTATE };
-    this.controls.maxPolarAngle = 1.45; this.controls.minDistance = 5; this.controls.maxDistance = 85;
+    this.controls.maxPolarAngle = 1.45; this.controls.minDistance = 5; this.controls.maxDistance = 130;
     this.controls.target.set(0, 0.8, 0);
     this.controls.screenSpacePanning = false;
     this.controls.addEventListener('change', () => {
@@ -162,7 +162,9 @@ export class View {
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vLie;').replace('#include <alphatest_fragment>', `if (length(vLie) > ${R.toFixed(2)}) discard;`);
     };
     const felt = onGround(new THREE.Mesh(shape, this.felt)); felt.receiveShadow = true;
-    this.scene.add(felt, this.land.group);
+    // Where there is water outside, the edge is a bank of earth.
+    const bank = onGround(new THREE.Mesh(new THREE.CylinderGeometry(R - 0.02, R + 1.5, 4, 360, 1, true).translate(0, -2.01, 0), lifted(new THREE.MeshStandardMaterial({ color: '#a08a63', roughness: 1 })))); bank.receiveShadow = true;
+    this.scene.add(felt, bank, this.land.group);
   }
 
   /** The camera rides over the hills, and stays above them. */
@@ -173,10 +175,10 @@ export class View {
     if (Math.hypot(c.x, c.z) < REACHES) c.y = Math.max(c.y, this.ground.at(c.x, c.z) + 0.6);
   }
   private fitSun() {
-    const t = this.controls.target, size = Math.min(WORLD_RADIUS + 4, Math.max(12, this.camera.position.distanceTo(t) * 0.75));
+    const t = this.controls.target, size = Math.min(60, Math.max(12, this.camera.position.distanceTo(t) * 0.75));
     const cam = this.sun.shadow.camera;
     const x = Math.round(t.x), z = Math.round(t.z);
-    if (Math.abs(cam.right - size) > size * 0.15) { cam.left = cam.bottom = -size; cam.right = cam.top = size; cam.near = 1; cam.far = 130; cam.updateProjectionMatrix(); this.renderer.shadowMap.needsUpdate = true; }
+    if (Math.abs(cam.right - size) > size * 0.15) { cam.left = cam.bottom = -size; cam.right = cam.top = size; cam.near = 1; cam.far = 150; cam.updateProjectionMatrix(); this.renderer.shadowMap.needsUpdate = true; }
     if (this.sun.target.position.x !== x || this.sun.target.position.z !== z) {
       this.sun.target.position.set(x, 0, z); this.sun.position.copy(this.sun.target.position).addScaledVector(this.from, 64.3); this.renderer.shadowMap.needsUpdate = true;
     }
@@ -267,6 +269,17 @@ export class View {
   ripen() { growth.now.value = Math.max(growth.now.value, growth.until); this.dirty = true; }
   private last = performance.now();
   private stepped = 0;
+  /** Where the arrow keys lead: to the right, and ahead. */
+  readonly going = { right: 0, ahead: 0 };
+  private wander(seconds: number) {
+    const { right, ahead } = this.going;
+    if (!right && !ahead) return;
+    const t = this.controls.target, c = this.camera.position, l = Math.hypot(t.x - c.x, t.z - c.z) || 1, fx = (t.x - c.x) / l, fz = (t.z - c.z) / l, far = Math.max(8, c.distanceTo(t)) * 0.9 * seconds / Math.hypot(right, ahead);
+    // No further than the edge, and the camera keeps its distance.
+    let x = t.x + (fx * ahead - fz * right) * far, z = t.z + (fz * ahead + fx * right) * far; const r = Math.hypot(x, z), k = r > WORLD_RADIUS ? WORLD_RADIUS / r : 1; x *= k; z *= k;
+    c.x += x - t.x; c.z += z - t.z; t.x = x; t.z = z;
+    this.controls.update();
+  }
   private frame() {
     // Long pauses between frames do not make plants jump.
     const now = performance.now(), gone = (now - this.last) / 1000, step = Math.min(0.05, gone);
@@ -274,8 +287,10 @@ export class View {
     this.pass(Math.min(0.25, gone), now);
     if (growth.now.value < growth.until) { growth.now.value += step; this.dirty = true; }
     if (this.layer?.walkers.moving) { stroll.now += step; if (now - this.stepped > 30) { this.stepped = now; this.layer.walkers.step(); this.dirty = true; } }
+    this.wander(step);
     if (!this.dirty) return;
     this.dirty = false;
+    this.layer?.plants.look(this.camera.position.x, this.camera.position.z);
     const t = performance.now();
     this.renderer.render(this.scene, this.camera);
     // On a machine that cannot keep up, draw fewer pixels rather than stutter.

@@ -32,7 +32,7 @@ const green = (r: number) => 0.4 + 0.6 * ease(Math.max(0, Math.min(1, (r - 8) / 
 export function natural([px, pz]: Pt): (x: number, z: number) => number {
   const level = heightAt(px, pz), kind = landAt(px, pz).kind, high = KNOLLS[kind === 'water' ? 'meadow' : kind], mid = knoll(px, pz), A = 5;
   // Mountainsides are made gentler, so that one can build on them. And it stays above the water.
-  return (x, z) => { const h = (A * Math.tanh((heightAt(px + x, pz + z) - level) / (A * 2.5)) + high * (knoll(px + x, pz + z) - mid)) * green(Math.hypot(x, z)), low = 0.5 - level; return h > low + 0.5 ? h : low + 0.5 * Math.exp((h - low - 0.5) / 0.5); };
+  return (x, z) => { const h = (A * Math.tanh((heightAt(px + x, pz + z) - level) / (A * 3.5)) + high * (knoll(px + x, pz + z) - mid)) * green(Math.hypot(x, z)), low = 0.5 - level; return h > low + 0.5 ? h : low + 0.5 * Math.exp((h - low - 0.5) / 0.5); };
 }
 
 interface House { outline: readonly number[] }

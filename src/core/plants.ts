@@ -28,12 +28,15 @@ function patch(seed: number, x: number, z: number, scale: number): number {
   return (h(0, 0) * (1 - u) + h(1, 0) * u) * (1 - v) + (h(0, 1) * (1 - u) + h(1, 1) * u) * v;
 }
 
+const OLD = (GRID_HALF - 50) / TILE;
 function sow(seed: number, salt: number, per: number, r: number, chance: (x: number, z: number) => number): Field {
   const start = new Int32Array(NT * NT + 1), x: number[] = [], z: number[] = [], size: number[] = [], tone: number[] = [], step = TILE / per;
   for (let t = 0; t < NT * NT; t++) {
     const x0 = Math.floor(t / NT) * TILE - GRID_HALF, z0 = (t % NT) * TILE - GRID_HALF;
+    // Counted as when the land was smaller, so that old meadows look the same.
+    const i = Math.floor(t / NT) - OLD, j = (t % NT) - OLD, spot = i >= 0 && i < 20 && j >= 0 && j < 20 ? i * 20 + j : 400 + t;
     if (len(x0 + TILE / 2, z0 + TILE / 2) < WORLD_RADIUS + TILE) for (let k = 0; k < per * per; k++) {
-      const h = (n: number) => hash(seed, t, k, salt + n), a = x0 + (Math.floor(k / per) + h(0)) * step, b = z0 + ((k % per) + h(1)) * step;
+      const h = (n: number) => hash(seed, spot, k, salt + n), a = x0 + (Math.floor(k / per) + h(0)) * step, b = z0 + ((k % per) + h(1)) * step;
       if (len(a, b) > WORLD_RADIUS + 1 || h(2) > chance(a, b)) continue;
       x.push(a); z.push(b); size.push(h(3)); tone.push(h(4));
     }
