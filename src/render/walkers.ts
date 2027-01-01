@@ -5,15 +5,16 @@ import { hash } from '../core/rng.ts';
 import { LOOKS, shapeOf, WALKERS } from '../core/things.ts';
 import { pose, reroute, strolling, type Stroll } from '../core/walkers.ts';
 import type { World } from '../core/world.ts';
+import { lifted } from './lift.ts';
 import { spotTexture } from './evening.ts';
 import { CHILD, MODELS } from './figures.ts';
 
 /** How it moves: height of a hop, hops per metre, and how far it rocks from side to side. */
 const GAIT: Record<string, [number, number, number]> = { cat: [0.035, 2.6, 0.05], dog: [0.05, 2.2, 0.06], hen: [0.03, 4, 0.13], sheep: [0.035, 2, 0.06], rabbit: [0.15, 1.8, 0], person: [0.045, 2, 0.085] };
 
-const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+const paint = lifted(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 'whole');
 // Their shadows are soft spots that come along. Real ones would mean working out all shadows anew for every step.
-const shade = new THREE.MeshBasicMaterial({ color: '#25304a', alphaMap: spotTexture(), transparent: true, opacity: 0.5, depthWrite: false });
+const shade = lifted(new THREE.MeshBasicMaterial({ color: '#25304a', alphaMap: spotTexture(), transparent: true, opacity: 0.5, depthWrite: false }));
 const disc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
 
 /** Time as the walkers know it. `still`: everyone stays at home, for those who asked for less motion. */

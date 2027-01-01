@@ -3,16 +3,22 @@ import type { Doc, Pt } from '../core/doc.ts';
 import { pointAt, wallLength } from '../core/openings.ts';
 
 /** One pointer position: on the screen, and the ray from the eye through it. `ahead` is how much of the ray points straight into the screen. */
-export interface Sample { sx: number; sy: number; o: readonly [number, number, number]; d: readonly [number, number, number]; ahead: number }
+export interface Sample { sx: number; sy: number; o: readonly [number, number, number]; d: readonly [number, number, number]; ahead: number; land?: Land }
+/** The ground drawn on. Without it, the ground is flat. */
+export interface Land { at(x: number, z: number): number; meet(o: readonly [number, number, number], d: readonly [number, number, number], y?: number): number | null }
 
 /** Corners are looked for by comparing the ways to and from a spot, this many pixels long. */
 const LOOK = 34;
 const SHARP = 0.7;
 
+const met = new WeakMap<Sample, Map<number, number | null>>();
 /** How far along its ray a sample meets the level y, or null where that is too shallow to tell. */
 const reach = (s: Sample, y: number): number | null => {
-  const t = (y - s.o[1]) / s.d[1];
-  return Math.abs(s.d[1]) > 0.02 && t > 0 && t < 400 ? t : null;
+  if (Math.abs(s.d[1]) <= 0.02) return null;
+  let known = met.get(s); if (!known) met.set(s, (known = new Map()));
+  let t = known.get(y);
+  if (t === undefined) { const q = s.land ? s.land.meet(s.o, s.d, y) : (y - s.o[1]) / s.d[1]; known.set(y, (t = q !== null && q > 0 && q < 400 ? q : null)); }
+  return t;
 };
 const at = (s: Sample, y: number): Pt | null => { const t = reach(s, y); return t === null ? null : [s.o[0] + s.d[0] * t, s.o[2] + s.d[2] * t]; };
 
@@ -49,7 +55,27 @@ function corners(s: readonly Sample[], way: readonly number[]): [number, number]
  * pointer touches it (`from` and `to`, 0 for the ground). From there to its first corner it comes down to
  * the ground, and likewise it goes up from the last one: so what is straight on the screen gets a straight wall.
  */
-export function trace(s: readonly Sample[], from: number, to: number): Pt[] {
+export function trace(s: readonly Sample[], from: number, to: number): Pt[] { return straighten(s, follow(s, from, to)); }
+
+/** Over hills a straight line on the screen is bowed on the ground. A long straight stretch is meant to be straight all the same. */
+const LONG = 110, SHAKY = 2.5;
+function straighten(s: readonly Sample[], p: Pt[]): Pt[] {
+  const n = s.length;
+  if (!s[0]?.land || p.length !== n) return p;
+  const out = p.slice(), todo: [number, number][] = [[0, n - 1]];
+  while (todo.length) {
+    const [a, b] = todo.pop()!, dx = s[b].sx - s[a].sx, dy = s[b].sy - s[a].sy, l = Math.hypot(dx, dy);
+    if (b - a < 2) continue;
+    let far = 0, at = a + 1;
+    for (let i = a + 1; i < b; i++) { const u = s[i].sx - s[a].sx, v = s[i].sy - s[a].sy, t = l ? Math.max(0, Math.min(1, (u * dx + v * dy) / (l * l))) : 0, d = Math.hypot(u - t * dx, v - t * dy); if (d > far) { far = d; at = i; } }
+    if (far > SHAKY) { todo.push([a, at], [at, b]); continue; }
+    if (l < LONG) continue;
+    const [ax, az] = p[a], ux = p[b][0] - ax, uz = p[b][1] - az, q = ux * ux + uz * uz || 1;
+    for (let i = a + 1; i < b; i++) { const t = Math.max(0, Math.min(1, ((p[i][0] - ax) * ux + (p[i][1] - az) * uz) / q)); out[i] = [ax + ux * t, az + uz * t]; }
+  }
+  return out;
+}
+function follow(s: readonly Sample[], from: number, to: number): Pt[] {
   const n = s.length, out: Pt[] = [];
   if (n < 2 || (!from && !to)) { for (const q of s) { const p = at(q, 0); if (p) out.push(p); } return out; }
   const way = [0];
@@ -87,7 +113,7 @@ export function join(p: Pt[], s: readonly Sample[], doc: Doc, free: readonly [bo
   if (n < 2 || total < 1) return p;
   /** How far apart this sample and a spot on the ground look. */
   const looks = (q: Sample, [x, z]: Pt) => {
-    const u = x - q.o[0], v = -q.o[1], w = z - q.o[2], l = Math.hypot(u, v, w) * Math.hypot(...q.d);
+    const u = x - q.o[0], v = (q.land?.at(x, z) ?? 0) - q.o[1], w = z - q.o[2], l = Math.hypot(u, v, w) * Math.hypot(...q.d);
     return Math.acos(Math.min(1, (u * q.d[0] + v * q.d[1] + w * q.d[2]) / l));
   };
   const pull = (end: 0 | 1): Pt | null => {

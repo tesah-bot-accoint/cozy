@@ -4,6 +4,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { TileMesh, World } from '../core/world.ts';
 import { STRIDE } from '../core/stones.ts';
 import { WORLD_RADIUS } from '../core/constants.ts';
+import { Ground, REACHES, STEP } from '../core/ground.ts';
+import { lifted, onGround, setRelief } from './lift.ts';
 import { stoneMaterial } from './materials.ts';
 import { dark, DAY_SECONDS, glow, lightAt, MORNING, NIGHTFALL, part, START } from '../core/daytime.ts';
 import { setGlow } from './evening.ts';
@@ -41,6 +43,8 @@ export class View {
   private layers = new WeakMap<World, Layer>();
   private layer: Layer | null = null;
   onFrame = () => {};
+  /** Is someone drawing or dragging? */
+  steady = () => false;
   private stoneMat = stoneMaterial();
   private sun = new THREE.DirectionalLight('#ffe0bd', 3.3);
   private sky = new THREE.HemisphereLight('#cfd4ff', '#8a9a72', 1.7);
@@ -126,6 +130,7 @@ export class View {
     this.controls.addEventListener('change', () => {
       const t = this.controls.target, r = Math.hypot(t.x, t.z);
       if (r > WORLD_RADIUS) { t.x *= WORLD_RADIUS / r; t.z *= WORLD_RADIUS / r; }
+      this.follow();
       this.land.look(this.camera.position.distanceTo(t)); this.fitSun(); this.dirty = true;
     });
     this.controls.update();
@@ -139,16 +144,34 @@ export class View {
     requestAnimationFrame(tick);
   }
 
-  private felt = new THREE.MeshStandardMaterial({ color: '#7fa07c', roughness: 1 });
+  /** Hills and hollows, level under the houses. */
+  readonly ground = new Ground();
+  private felt = lifted(new THREE.MeshStandardMaterial({ color: '#7fa07c', roughness: 1, alphaTest: 0.5 }), 'ground');
   readonly land = new Landscape(this.felt);
   /** The round green the village stands on, with the land around it. */
   private addBoard() {
     const R = WORLD_RADIUS + 1.6;
-    const felt = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.5, 128), this.felt);
-    felt.position.y = -0.25; felt.receiveShadow = true;
+    // One square for each spot of the height map, split the same way; what lies outside the circle is left out.
+    const n = Math.ceil(R / STEP) * 2, at: number[] = [], tri: number[] = [], lie = (i: number) => (i - n / 2) * STEP;
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) at.push(lie(i), 0, lie(j));
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (Math.hypot(lie(i + 0.5), lie(j + 0.5)) < R + STEP) { const k = j * (n + 1) + i; tri.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2); }
+    const shape = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setAttribute('normal', new THREE.Float32BufferAttribute(at.map((_, i) => +(i % 3 === 1)), 3)).setIndex(tri), before = this.felt.onBeforeCompile;
+    this.felt.onBeforeCompile = (s, r) => {
+      before.call(this.felt, s, r);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLie;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLie = position.xz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vLie;').replace('#include <alphatest_fragment>', `if (length(vLie) > ${R.toFixed(2)}) discard;`);
+    };
+    const felt = onGround(new THREE.Mesh(shape, this.felt)); felt.receiveShadow = true;
     this.scene.add(felt, this.land.group);
   }
 
+  /** The camera rides over the hills, and stays above them. */
+  private rise = 0;
+  private follow() {
+    const t = this.controls.target, c = this.camera.position, by = this.ground.at(t.x, t.z) - this.rise;
+    this.rise += by; t.y += by; c.y += by;
+    if (Math.hypot(c.x, c.z) < REACHES) c.y = Math.max(c.y, this.ground.at(c.x, c.z) + 0.6);
+  }
   private fitSun() {
     const t = this.controls.target, size = Math.min(WORLD_RADIUS + 4, Math.max(12, this.camera.position.distanceTo(t) * 0.75));
     const cam = this.sun.shadow.camera;
@@ -179,6 +202,8 @@ export class View {
     this.land.show(placeOf(world.doc), regionOf(world.doc));
     const news = world.takeNews();
     for (const t of news.tiles) this.stoneTile(layer, t, world.meshes.get(t));
+    // The ground stays put under a pointer that is drawing. It settles when that lets go.
+    if (!this.steady() && this.ground.show(placeOf(world.doc), world.roofs())) { setRelief(this.ground); this.follow(); }
     if (news.roofs) layer.roofs.show(world.roofs());
     // Walls also hold back the light of lamps.
     if (news.things || (news.tiles.size && world.things().some((t) => t.kind === 'lamp'))) layer.things.show(world);
@@ -202,7 +227,7 @@ export class View {
     g.setAttribute('face', new THREE.InterleavedBufferAttribute(b, 4, 9));
     g.setIndex(new THREE.BufferAttribute(m.i, 1));
     if (mesh) { mesh.geometry.dispose(); mesh.geometry = g; }
-    else { mesh = new THREE.Mesh(g, this.stoneMat); mesh.castShadow = mesh.receiveShadow = true; stones.set(t, mesh); group.add(mesh); }
+    else { mesh = new THREE.Mesh(g, this.stoneMat); mesh.castShadow = mesh.receiveShadow = true; onGround(mesh); stones.set(t, mesh); group.add(mesh); }
   }
 
   /** Where a thing is right now: animals and people may be out for a walk. */
@@ -269,14 +294,15 @@ export class View {
   }
   /** Straight into the screen. */
   forward(): THREE.Vector3 { return this.camera.getWorldDirection(new THREE.Vector3()); }
-  /** Where the pointer meets the horizontal plane at height y. */
+  /** Where the pointer meets what is y above the ground. */
   onPlane(clientX: number, clientY: number, y = 0): [number, number] | null {
-    const r = this.rayAt(clientX, clientY), t = (y - r.origin.y) / r.direction.y;
-    return t > 0 && Number.isFinite(t) && t < 400 ? [r.origin.x + r.direction.x * t, r.origin.z + r.direction.z * t] : null;
+    const r = this.rayAt(clientX, clientY), t = this.ground.meet([r.origin.x, r.origin.y, r.origin.z], [r.direction.x, r.direction.y, r.direction.z], y);
+    return t !== null && t > 0 && t < 400 ? [r.origin.x + r.direction.x * t, r.origin.z + r.direction.z * t] : null;
   }
+  /** Where a spot y above the ground shows. */
   toScreen(x: number, y: number, z: number): [number, number] {
     this.camera.updateMatrixWorld();
-    const v = new THREE.Vector3(x, y, z).project(this.camera), r = this.canvas.getBoundingClientRect();
+    const v = new THREE.Vector3(x, y + this.ground.at(x, z), z).project(this.camera), r = this.canvas.getBoundingClientRect();
     return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height];
   }
 }

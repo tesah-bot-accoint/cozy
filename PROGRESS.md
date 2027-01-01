@@ -18,8 +18,8 @@ Read this first, then continue from the first feature that is not DONE.
 | 12 | Sunrise and sunset (asked for) | DONE | 6 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
 | 13 | Landscapes and map (asked for) | DONE | 3 | `tests/land.test.ts`, `e2e/land.spec.ts` |
 | 14 | Choosing from pictures, and Tips on and off (asked for) | DONE | 4 | `tests/choices.test.ts`, `e2e/choices.spec.ts` |
-| 15 | A much larger area to build in (asked for) | planned | 0 | |
-| 16 | Hills and hollows to build on (asked for) | planned | 0 | |
+| 15 | Hills and hollows to build on (asked for) | built, to be reviewed | 1 | `tests/ground.test.ts`, `e2e/hills.spec.ts` |
+| 16 | A much larger area to build in (asked for) | planned | 0 | |
 | 17 | Second storeys, and more (asked for) | planned | 0 | |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
@@ -379,14 +379,23 @@ Tests changed because the request replaced what they asked for, for you to look 
 - `tests/region-trees.test.ts` asked that planted trees change with the region. Replaced by `tests/choices.test.ts`, which asks the opposite and keeps the check that no tree takes too much room.
 - `e2e/walkers.spec.ts`, first test: each press of Animal had to bring another animal. It now chooses the same five from the pictures. Its other checks are unchanged.
 
-### 15 to 17. Larger area, hills, storeys: the plan
+### 15 to 17. Hills, larger area, storeys: the plan
 
 Asked for: "I'm limited to one area when I need to be able to interact with the app, I cannot do second stories on building and there is not various land elevation".
 
 - Area: the board of 38 m becomes far larger (`WORLD_RADIUS`, the tile grid, plants, camera, shadows). Edits must stay as quick, so only tiles near an edit may be looked at.
 - Hills: walls, roofs and roads are still worked out on flat ground, and everything is then lifted by the height of the ground below it, in the shaders, from one height map. Lifting straight up opens no gap between stones and makes none overlap, so all rules proved on flat ground still hold. Ground under a house is levelled, with a slope around it. The pointer must find the lifted ground.
 - Storeys: a wall gets a number of storeys. Each storey is a flat scene of its own, set on the one below, with its own doors and windows; only the topmost has a roof. A click with a new tool gives the whole house one more.
-- Scenes saved before must open and stand as they did.
+- Scenes saved before must open, with everything where it was. They stand on hills now as well.
+- Each feature gets its own pull request, as asked. Hills come first: on a larger flat board, rivers and mountainsides would vanish under it.
+
+### 15. Hills
+
+`src/core/ground.ts` has the heights (every half metre, flat triangles between), `src/render/lift.ts` lifts everything drawn. Nothing in stones, roofs, rooms, doors or plants had to change.
+Round 1 found: the ground levelled itself in the middle of a drag and moved away under the pointer, so now it settles when the mouse lets go; a straight drag over a hill gave a bowed wall, so now a long stretch that is straight on the screen is straight on the ground.
+The raised ground also pushed the starting points of two older tests (`save.spec.ts:110`, `breaker32.spec.ts:20`) off the window and under the buttons. The tests are as they were: the middle of every place is now a gentle green, with the hills rising around it.
+Choices: mountainsides are made gentler, to build on. Houses less than about three metres apart share one level. The camera rides over the hills.
+Test changed because the request replaced what it asked for: in `tests/land.test.ts`, 'leaves the board free' took the board for flat. It now compares with the hills.
 
 ## Choices made
 - A day lasts ten minutes: sunrise 1.5, day 5, sunset 1.5, night 2. It begins three minutes before sunset, goes by on its own, and can be held. By day and at night the light stands still, which is steady to build by and costs nothing to draw.

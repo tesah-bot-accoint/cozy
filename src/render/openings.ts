@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { hash } from '../core/rng.ts';
 import { groupOf, lampGlass } from './evening.ts';
+import { lifted, onGround } from './lift.ts';
 import type { Opening } from '../core/openings.ts';
 
 type Box = [x: number, y: number, z: number, w: number, h: number, d: number, color: string];
@@ -41,8 +42,8 @@ function windowBars(w: number, h: number): Box[] {
   return list;
 }
 
-const wood = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
-const glass = lampGlass('#ffcf85', '#ff9d45', 0.55, 1.7);
+const wood = lifted(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+const glass = lampGlass('#ffcf85', '#ff9d45', 0.55, 1.7).map((m) => lifted(m));
 const cache = new Map<string, THREE.BufferGeometry>();
 const shared = (key: string, make: () => THREE.BufferGeometry) => { let g = cache.get(key); if (!g) cache.set(key, (g = make())); return g; };
 
@@ -62,8 +63,8 @@ function make(o: Opening): THREE.Group {
   const g = new THREE.Group(), w = o.width + 0.02, h = o.y1 - o.y0 + 0.02, paint = Math.floor(hash(o.id, 71) * DOORS.length);
   const body = new THREE.Mesh(shared(o.kind + paint, () => boxes(o.kind === 'door' ? door(w, h, DOORS[paint]) : windowBars(w, h))), wood);
   g.add(body);
-  if (o.kind === 'window') { const pane = new THREE.Mesh(shared('pane', () => new THREE.BoxGeometry(w - 2 * F, h - 2 * F, 0.03)), glass[groupOf(o.id)]); pane.position.y = h / 2; g.add(pane); }
-  body.castShadow = body.receiveShadow = true;
+  if (o.kind === 'window') { const pane = new THREE.Mesh(shared('pane', () => new THREE.BoxGeometry(w - 2 * F, h - 2 * F, 0.03)), glass[groupOf(o.id)]); pane.position.y = h / 2; onGround(pane); g.add(pane); }
+  body.castShadow = body.receiveShadow = true; onGround(body);
   g.position.set(o.x, o.y0 - 0.01, o.z);
   g.rotation.y = Math.atan2(-o.tz, o.tx);
   return g;

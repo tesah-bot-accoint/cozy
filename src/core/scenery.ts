@@ -2,6 +2,7 @@
 import { WORLD_RADIUS } from './constants.ts';
 import type { Pt } from './doc.ts';
 import { heightAt, LAND_Z, landAt, REGIONS, type RegionKind } from './land.ts';
+import { natural } from './ground.ts';
 import { hash } from './rng.ts';
 
 /** How far the land can be seen, in metres. */
@@ -63,11 +64,13 @@ export function scenery(place: Pt): Scenery {
 }
 function make([px, pz]: Pt): Scenery {
   const level = heightAt(px, pz), here = landAt(px, pz).kind, felt = rgb(REGIONS[here === 'water' ? 'meadow' : here].felt);
-  const height = (x: number, z: number) => {
+  const close = natural([px, pz]), height = (x: number, z: number) => {
     const r = Math.hypot(x, z), h = heightAt(px + x, pz + z), slow = step(EDGE + 5, 130, r);
     // Hills rise slowly from the board, but water begins where it is on the map.
     const t = slow + (step(EDGE + 2, EDGE + 22, r) - slow) * step(2.5, 0, h);
-    return Math.min(cap(r) + FLAT, FLAT + (h - level - FLAT) * t);
+    const far = Math.min(cap(r) + FLAT, FLAT + (h - level - FLAT) * t), away = step(EDGE + 1, EDGE + 24, r), edge = Math.min(1, EDGE / r);
+    // The hills of the board run on into the land around it, but rise no further: they must not hide the village. Just below its edge, so that nothing of this shows through.
+    return away < 1 ? far * away + (close(x * edge, z * edge) - 0.35 * step(EDGE + 9, EDGE + 1, r)) * (1 - away) : far;
   };
   const n = RINGS * SPOKES, ground = { x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), color: new Float32Array(n * 3) };
   for (let i = 0, k = 0; i < RINGS; i++) for (let j = 0; j < SPOKES; j++, k++) {

@@ -60,7 +60,7 @@ export class Editor {
   readonly view: View;
 
   constructor(view: View, seed: number) {
-    this.view = view; this.recall();
+    this.view = view; view.steady = () => this.busy; this.recall();
     this.history = new History(emptyDoc(seed));
     this.show(this.history.doc);
     const c = view.canvas;
@@ -168,13 +168,15 @@ export class Editor {
   /** First point where the pointer's ray enters a wall. */
   pick(clientX: number, clientY: number, skip = -1): Hit | null {
     const r = this.view.rayAt(clientX, clientY), { origin: o, direction: d } = r;
-    if (d.y >= -1e-4 && o.y > WALL_HEIGHT) return null;
-    let t = Math.max(0, (WALL_HEIGHT - o.y) / d.y);
-    const flat = Math.hypot(d.x, d.z), end = Math.min(300, d.y < 0 ? -o.y / d.y : 300);
+    // Down to where a wall could be, and on until the ground is met.
+    const from: [number, number, number] = [o.x, o.y, o.z], to: [number, number, number] = [d.x, d.y, d.z], top = this.view.ground.meet(from, to, WALL_HEIGHT);
+    if (top === null) return null;
+    let t = top;
+    const flat = Math.hypot(d.x, d.z), end = Math.min(300, this.view.ground.meet(from, to) ?? 300), up = (t: number) => o.y + d.y * t - this.view.ground.at(o.x + d.x * t, o.z + d.z * t);
     while (t < end) {
       const x = o.x + d.x * t, z = o.z + d.z * t, n = this.world.nearestWall(x, z, 2, skip);
       const gap = (n ? n.d : 2) - HALF;
-      if (gap < 0.004) return { wall: n!.wall.id, s: n!.s, x, y: o.y + d.y * t, z };
+      if (gap < 0.004 && up(t) <= WALL_HEIGHT) return { wall: n!.wall.id, s: n!.s, x, y: up(t), z };
       t += flat > 1e-6 ? Math.max(0.004, gap / flat) : end;
     }
     return null;
@@ -187,7 +189,7 @@ export class Editor {
   }
   /** Is this spot out of sight under or behind a roof? */
   private hidden(x: number, y: number, z: number): boolean {
-    const o = this.view.camera.position, d = { x: x - o.x, y: y - o.y, z: z - o.z }, l = Math.hypot(d.x, d.y, d.z);
+    const o = this.view.camera.position, d = { x: x - o.x, y: y + this.view.ground.at(x, z) - o.y, z: z - o.z }, l = Math.hypot(d.x, d.y, d.z);
     return !this.view.lifted && (this.world.enclosed(x, z) || this.roofBetween(o, { x: d.x / l, y: d.y / l, z: d.z / l }, { x, y, z }));
   }
   /** Where there is no room a thing steps aside. Would it be out of sight under or behind a roof there? */
@@ -197,9 +199,10 @@ export class Editor {
   }
   private roofBetween(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, hit: { x: number; y: number; z: number }): boolean {
     if (this.view.lifted) return false;
-    const far = Math.hypot(hit.x - o.x, hit.y - o.y, hit.z - o.z) - 0.05;
+    const ground = this.view.ground, far = Math.hypot(hit.x - o.x, hit.y + ground.at(hit.x, hit.z) - o.y, hit.z - o.z) - 0.05, eye = o;
     for (const roof of this.world.roofs()) {
-      const { v, i } = roof.surface, [cx, cy, cz, r] = ballAround(roof), along = (cx - o.x) * d.x + (cy - o.y) * d.y + (cz - o.z) * d.z;
+      // The ground under a house is level, so its roof is lifted as a whole.
+      const { v, i } = roof.surface, [cx, cy, cz, r] = ballAround(roof), o = { x: eye.x, y: eye.y - ground.at(roof.outline[0], roof.outline[1]), z: eye.z }, along = (cx - o.x) * d.x + (cy - o.y) * d.y + (cz - o.z) * d.z;
       if ((cx - o.x) ** 2 + (cy - o.y) ** 2 + (cz - o.z) ** 2 - along * along > r * r) continue;
       for (let k = 0; k < i.length; k += 3) {
       const a = i[k] * 3, b = i[k + 1] * 3, c = i[k + 2] * 3;
@@ -245,11 +248,11 @@ export class Editor {
 
   /** The lamp, tree and so on in front of the pointer, unless a wall or a roof hides it. */
   private pickThing(e: { clientX: number; clientY: number }) {
-    const { origin: o, direction: d } = this.view.rayAt(e.clientX, e.clientY), q = pickThing(this.doc, [o.x, o.y, o.z], [d.x, d.y, d.z], (t) => this.view.where(t));
+    const { origin: o, direction: d } = this.view.rayAt(e.clientX, e.clientY), q = pickThing(this.doc, [o.x, o.y, o.z], [d.x, d.y, d.z], (t) => { const w = this.view.where(t); return { x: w.x, z: w.z, y: this.view.ground.at(w.x, w.z) }; });
     if (!q) return null;
     const now = this.view.where(q.thing);
-    const at = { wall: 0, s: 0, x: o.x + d.x * q.t, y: o.y + d.y * q.t, z: o.z + d.z * q.t }, wall = this.pick(e.clientX, e.clientY);
-    if (wall && Math.hypot(wall.x - o.x, wall.y - o.y, wall.z - o.z) < q.t || this.behindRoof(e.clientX, e.clientY, at)) return null;
+    const at = { wall: 0, s: 0, x: now.x, y: o.y + d.y * q.t - this.view.ground.at(now.x, now.z), z: now.z }, wall = this.pick(e.clientX, e.clientY);
+    if (wall && Math.hypot(wall.x - o.x, wall.z - o.z) < q.t * Math.hypot(d.x, d.z) || this.behindRoof(e.clientX, e.clientY, at)) return null;
     return { id: q.thing.id, x: now.x, z: now.z, y: at.y };
   }
   /** Put down a lamp, tree and so on, or take away the one that is there. */
@@ -289,7 +292,7 @@ export class Editor {
 
   private sample(e: PointerEvent): Sample {
     const { origin: o, direction: d } = this.view.rayAt(e.clientX, e.clientY), f = this.view.forward();
-    return { sx: e.clientX, sy: e.clientY, o: [o.x, o.y, o.z], d: [d.x, d.y, d.z], ahead: d.dot(f) };
+    return { sx: e.clientX, sy: e.clientY, o: [o.x, o.y, o.z], d: [d.x, d.y, d.z], ahead: d.dot(f), land: this.view.ground };
   }
 
   /** Add the pointer's position to the stroke. If the stroke ends in front of a wall it joins that wall; if it moves on, it was only passing by. */

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { hash } from '../core/rng.ts';
+import { lifted, onGround } from './lift.ts';
 import { TILE_FLOATS, type Roof } from '../core/roof.ts';
 
 /** One roof tile: a flat slab with a rounded lower edge. x across, z up the slope. */
@@ -16,8 +17,8 @@ function tileGeometry(): THREE.BufferGeometry {
 
 const COLORS = ['#575584', '#625f92', '#6d6799', '#4f5c86', '#75678f', '#50708a'].map((c) => new THREE.Color(c));
 const TILE = tileGeometry();
-const tileMat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
-const baseMat = new THREE.MeshStandardMaterial({ color: '#4a4670', roughness: 0.9, flatShading: true, shadowSide: THREE.DoubleSide });
+const tileMat = lifted(new THREE.MeshStandardMaterial({ roughness: 0.75 }));
+const baseMat = lifted(new THREE.MeshStandardMaterial({ color: '#4a4670', roughness: 0.9, flatShading: true, shadowSide: THREE.DoubleSide }));
 
 export class RoofLayer {
   private shown = new Map<Roof, THREE.Group>();
@@ -56,7 +57,7 @@ function make(r: Roof): THREE.Group {
   }
   tiles.instanceColor = new THREE.InstancedBufferAttribute(c, 3);
   const base = new THREE.Mesh(geo, baseMat);
-  base.castShadow = base.receiveShadow = tiles.castShadow = tiles.receiveShadow = true;
+  base.castShadow = base.receiveShadow = tiles.castShadow = tiles.receiveShadow = true; onGround(base); onGround(tiles);
   g.add(base, tiles);
   return g;
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WORLD_RADIUS } from '../src/core/constants.ts';
 import { addWall, emptyDoc, type Doc, type Pt } from '../src/core/doc.ts';
 import { HOME, LAND_X, LAND_Z, landAt, placeOf, REGIONS, settle, spotIn, type RegionKind } from '../src/core/land.ts';
+import { natural } from '../src/core/ground.ts';
 import { scenery, SIGHT, triangles } from '../src/core/scenery.ts';
 import { meadow } from '../src/core/plants.ts';
 import { World } from '../src/core/world.ts';
@@ -52,8 +53,9 @@ describe('the scenery around the board', () => {
   });
   it('leaves the board free, and never comes between it and someone looking on', () => {
     for (const p of spots) {
-      const s = scenery(p);
-      for (let i = 0; i < s.ground.x.length; i++) { const r = Math.hypot(s.ground.x[i], s.ground.z[i]); if (r < WORLD_RADIUS + 4) expect(s.ground.y[i]).toBeLessThan(0); else if (r < WORLD_RADIUS + 86) expect(s.ground.y[i]).toBeLessThan(0.09 * (r - WORLD_RADIUS)); }
+      const s = scenery(p), board = natural(p); let top = 0;
+      for (let a = 0; a < 6.28; a += 0.02) for (let r = 0; r <= WORLD_RADIUS + 2; r += 0.5) top = Math.max(top, board(r * Math.cos(a), r * Math.sin(a)));
+      for (let i = 0; i < s.ground.x.length; i++) { const r = Math.hypot(s.ground.x[i], s.ground.z[i]); if (r < WORLD_RADIUS + 2) expect(s.ground.y[i]).toBeLessThan(board(s.ground.x[i], s.ground.z[i])); else if (r < WORLD_RADIUS + 86) expect(s.ground.y[i]).toBeLessThan(top + 0.09 * (r - WORLD_RADIUS)); }
       for (const t of s.growth) expect(Math.hypot(t.x, t.z)).toBeGreaterThan(WORLD_RADIUS + 8);
       expect(s.water).toBeLessThan(-0.5);
     }
