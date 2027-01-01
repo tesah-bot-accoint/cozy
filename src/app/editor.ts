@@ -1,4 +1,5 @@
 // Mouse and keyboard to document edits.
+import type { Ground } from '../core/ground.ts';
 import { addLane, addOpening, addWall, emptyDoc, removeLane, removeOpening, removeWall, type Doc, type LaneKind, type Pt, type ThingKind } from '../core/doc.ts';
 import { findRoom } from '../core/openings.ts';
 import { strokeToPath } from '../core/stroke.ts';
@@ -171,10 +172,10 @@ export class Editor {
   pick(clientX: number, clientY: number, skip = -1): Hit | null {
     const r = this.view.rayAt(clientX, clientY), { origin: o, direction: d } = r;
     // Down to where a wall could be, and on until the ground is met.
-    const from: [number, number, number] = [o.x, o.y, o.z], to: [number, number, number] = [d.x, d.y, d.z], top = this.view.ground.meet(from, to, WALL_HEIGHT);
+    const from: [number, number, number] = [o.x, o.y, o.z], to: [number, number, number] = [d.x, d.y, d.z], top = this.ground.meet(from, to, WALL_HEIGHT);
     if (top === null) return null;
     let t = top;
-    const flat = Math.hypot(d.x, d.z), end = Math.min(300, this.view.ground.meet(from, to) ?? 300), up = (t: number) => o.y + d.y * t - this.view.ground.at(o.x + d.x * t, o.z + d.z * t);
+    const flat = Math.hypot(d.x, d.z), end = Math.min(300, this.ground.meet(from, to) ?? 300), up = (t: number) => o.y + d.y * t - this.ground.at(o.x + d.x * t, o.z + d.z * t);
     while (t < end) {
       const x = o.x + d.x * t, z = o.z + d.z * t, n = this.world.nearestWall(x, z, 2, skip);
       const gap = (n ? n.d : 2) - HALF;
@@ -191,7 +192,7 @@ export class Editor {
   }
   /** Is this spot out of sight under or behind a roof? */
   private hidden(x: number, y: number, z: number): boolean {
-    const o = this.view.camera.position, d = { x: x - o.x, y: y + this.view.ground.at(x, z) - o.y, z: z - o.z }, l = Math.hypot(d.x, d.y, d.z);
+    const o = this.view.camera.position, d = { x: x - o.x, y: y + this.ground.at(x, z) - o.y, z: z - o.z }, l = Math.hypot(d.x, d.y, d.z);
     return !this.view.lifted && (this.world.enclosed(x, z) || this.roofBetween(o, { x: d.x / l, y: d.y / l, z: d.z / l }, { x, y, z }));
   }
   /** Where there is no room a thing steps aside. Would it be out of sight under or behind a roof there? */
@@ -201,7 +202,7 @@ export class Editor {
   }
   private roofBetween(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, hit: { x: number; y: number; z: number }): boolean {
     if (this.view.lifted) return false;
-    const ground = this.view.ground, far = Math.hypot(hit.x - o.x, hit.y + ground.at(hit.x, hit.z) - o.y, hit.z - o.z) - 0.05, eye = o;
+    const ground = this.ground, far = Math.hypot(hit.x - o.x, hit.y + ground.at(hit.x, hit.z) - o.y, hit.z - o.z) - 0.05, eye = o;
     for (const roof of this.world.roofs()) {
       // The ground under a house is level, so its roof is lifted as a whole.
       const { v, i } = roof.surface, [cx, cy, cz, r] = ballAround(roof), o = { x: eye.x, y: eye.y - ground.at(roof.outline[0], roof.outline[1]), z: eye.z }, along = (cx - o.x) * d.x + (cy - o.y) * d.y + (cz - o.z) * d.z;
@@ -241,19 +242,21 @@ export class Editor {
     const thing = this.tool === 'build' || isLane(this.tool) ? null : this.pickThing(e);
     const seen = isLane(this.tool) || isThing(this.tool) || thing ? null : this.pick(e.clientX, e.clientY), hit = seen && this.tool !== 'build' && this.behindRoof(e.clientX, e.clientY, seen) ? null : seen, start = this.sample(e);
     const lane = !seen && !thing && (this.tool === 'move' || this.tool === 'erase') ? this.pickLane(e) : null;
-    this.view.canvas.setPointerCapture(e.pointerId);
+    this.view.canvas.setPointerCapture(e.pointerId); this.aim = this.view.ground.still(); start.land = this.aim;
     this.g = {
       id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, base: this.doc, hit, away: !hit, over: null,
-      stroke: [start], grab: thing ? this.view.onPlane(e.clientX, e.clientY, thing.y) : hit ? this.view.onPlane(e.clientX, e.clientY, hit.y) : lane && this.view.onPlane(e.clientX, e.clientY), last: null, lane, thing,
+      stroke: [start], grab: thing ? this.view.onPlane(e.clientX, e.clientY, thing.y, this.ground) : hit ? this.view.onPlane(e.clientX, e.clientY, hit.y, this.ground) : lane && this.view.onPlane(e.clientX, e.clientY, 0, this.ground), last: null, lane, thing,
     };
   }
 
   /** The lamp, tree and so on in front of the pointer, unless a wall or a roof hides it. */
   private pickThing(e: { clientX: number; clientY: number }) {
-    const { origin: o, direction: d } = this.view.rayAt(e.clientX, e.clientY), q = pickThing(this.doc, [o.x, o.y, o.z], [d.x, d.y, d.z], (t) => { const w = this.view.where(t); return { x: w.x, z: w.z, y: this.view.ground.at(w.x, w.z) }; });
+    const { origin: o, direction: d } = this.view.rayAt(e.clientX, e.clientY), q = pickThing(this.doc, [o.x, o.y, o.z], [d.x, d.y, d.z], (t) => { const w = this.view.where(t); return { x: w.x, z: w.z, y: this.ground.at(w.x, w.z) }; });
     if (!q) return null;
+    // A hill may be in front of it.
+    const hill = this.ground.meet([o.x, o.y, o.z], [d.x, d.y, d.z]); if (hill !== null && hill < q.t - 0.7) return null;
     const now = this.view.where(q.thing);
-    const at = { wall: 0, s: 0, x: now.x, y: o.y + d.y * q.t - this.view.ground.at(now.x, now.z), z: now.z }, wall = this.pick(e.clientX, e.clientY);
+    const at = { wall: 0, s: 0, x: now.x, y: o.y + d.y * q.t - this.ground.at(now.x, now.z), z: now.z }, wall = this.pick(e.clientX, e.clientY);
     if (wall && Math.hypot(wall.x - o.x, wall.z - o.z) < q.t * Math.hypot(d.x, d.z) || this.behindRoof(e.clientX, e.clientY, at)) return null;
     return { id: q.thing.id, x: now.x, z: now.z, y: at.y };
   }
@@ -263,7 +266,7 @@ export class Editor {
     if (there?.kind === kind) { this.commit(removeThing(this.doc, there.id), t); return; }
     // Clicked on a wall: in front of that, not on the ground behind.
     const wall = this.pick(e.clientX, e.clientY), { direction: d } = this.view.rayAt(e.clientX, e.clientY), flat = Math.hypot(d.x, d.z) || 1;
-    const p: Pt | null = wall ? [wall.x - (d.x / flat) * 0.25, wall.z - (d.z / flat) * 0.25] : this.view.onPlane(e.clientX, e.clientY);
+    const p: Pt | null = wall ? [wall.x - (d.x / flat) * 0.25, wall.z - (d.z / flat) * 0.25] : this.view.onPlane(e.clientX, e.clientY, 0, this.ground);
     if (!p || Math.hypot(...p) > WORLD_RADIUS + 1.6) { this.onNote('That is off the board.'); return; }
     if (this.behindRoof(e.clientX, e.clientY, { wall: 0, s: 0, x: p[0], y: wall?.y ?? 0, z: p[1] })) { this.onNote(ROOFED); return; }
     const next = addThing(this.doc, kind, p[0], p[1], this.form(kind));
@@ -273,10 +276,13 @@ export class Editor {
 
   /** The road in front of the pointer, unless a roof hides it. */
   private pickLane(e: PointerEvent) {
-    const p = this.view.onPlane(e.clientX, e.clientY), q = p && laneAt(this.doc, p[0], p[1]);
+    const p = this.view.onPlane(e.clientX, e.clientY, 0, this.ground), q = p && laneAt(this.doc, p[0], p[1]);
     return q && !this.behindRoof(e.clientX, e.clientY, { wall: 0, s: 0, x: p[0], y: 0, z: p[1] }) ? { id: q.lane.id, s: q.s } : null;
   }
 
+  /** The ground as the pointer feels it. It stays as it was while someone draws, whatever is levelled meanwhile. */
+  private aim: Ground | null = null;
+  private get ground(): Ground { return this.aim ?? this.view.ground; }
   private move(e: PointerEvent) {
     const g = this.g;
     if (!g || e.pointerId !== g.id) return;
@@ -285,7 +291,7 @@ export class Editor {
     if (this.tool === 'build' || isLane(this.tool) || isThing(this.tool)) {
       const list = e.getCoalescedEvents?.() ?? [];
       for (const q of list.length ? list : [e]) this.sketch(g, q);
-    } else if (this.tool === 'move' && (g.hit || g.lane || g.thing)) g.last = this.view.onPlane(e.clientX, e.clientY, g.thing?.y ?? g.hit?.y ?? 0);
+    } else if (this.tool === 'move' && (g.hit || g.lane || g.thing)) g.last = this.view.onPlane(e.clientX, e.clientY, g.thing?.y ?? g.hit?.y ?? 0, this.ground);
     else return;
     // At most one rebuild per frame, however fast the mouse reports.
     if (!this.pending) requestAnimationFrame(() => { const live = this.pending && this.g === g, t = performance.now(); this.pending = null; if (live) this.show(this.result(g), t); });
@@ -294,7 +300,7 @@ export class Editor {
 
   private sample(e: PointerEvent): Sample {
     const { origin: o, direction: d } = this.view.rayAt(e.clientX, e.clientY), f = this.view.forward();
-    return { sx: e.clientX, sy: e.clientY, o: [o.x, o.y, o.z], d: [d.x, d.y, d.z], ahead: d.dot(f), land: this.view.ground };
+    return { sx: e.clientX, sy: e.clientY, o: [o.x, o.y, o.z], d: [d.x, d.y, d.z], ahead: d.dot(f), land: this.ground };
   }
 
   /** Add the pointer's position to the stroke. If the stroke ends in front of a wall it joins that wall; if it moves on, it was only passing by. */
@@ -332,9 +338,8 @@ export class Editor {
     return p ? addWall(g.base, p.pts, p.closed) : g.base;
   }
 
-  private up(e: PointerEvent) {
-    const g = this.g;
-    if (!g || e.pointerId !== g.id) return;
+  private up(e: PointerEvent) { if (this.g?.id === e.pointerId) try { this.letGo(this.g, e); } finally { this.aim = null; this.view.settle(); } }
+  private letGo(g: Gesture, e: PointerEvent) {
     this.move(e);
     const t = performance.now();
     this.g = null; this.pending = null;
@@ -348,8 +353,8 @@ export class Editor {
 
   cancel() {
     if (!this.g) return;
-    this.g = null; this.pending = null;
-    this.show(this.doc);
+    this.g = null; this.pending = null; this.aim = null;
+    this.show(this.doc); this.view.settle();
   }
 
   /** Arrow keys held down lead the camera over the land. */

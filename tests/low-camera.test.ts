@@ -17,7 +17,7 @@ function app(from: Spot) {
   const rayAt = (x: number, y: number) => { ray.setFromCamera(new Vector2(x / 500 - 1, 1 - y / 350), cam); return ray.ray; };
   const view = {
     canvas: { addEventListener: (n: string, f: (e: unknown) => void) => { on[n] = f; }, setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {} },
-    sync(w: { takeNews(): unknown }) { w.takeNews(); }, rayAt, ground: new Ground(), onPlane: () => null, forward: () => cam.getWorldDirection(new Vector3()),
+    sync(w: { takeNews(): unknown }) { w.takeNews(); }, rayAt, ground: new Ground(), settle() {}, onPlane: () => null, forward: () => cam.getWorldDirection(new Vector3()),
   } as unknown as View;
   const editor = new Editor(view, 7), at = ([x, z]: P): P => { const v = new Vector3(x, 0, z).project(cam); return [(v.x + 1) * 500, (1 - v.y) * 350]; };
   const ev = ([x, y]: P) => ({ pointerId: 1, clientX: Math.round(x), clientY: Math.round(y), button: 0, pointerType: 'mouse', isPrimary: true });

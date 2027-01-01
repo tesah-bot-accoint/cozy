@@ -11,6 +11,8 @@ import { hash } from './rng.ts';
 export const STEP = 0.5;
 export const REACHES = Math.ceil(WORLD_RADIUS + 4);
 export const SIZE = (2 * REACHES) / STEP + 1;
+/** The ground is drawn this far from the middle. */
+export const BOARD = WORLD_RADIUS + 1.6;
 /** Level this far around the outline of a house, and as if it was not there from this far. */
 /** Houses whose ground overlaps by this much share one level: else there would be a steep bank between them. */
 const TOGETHER = 0.72;
@@ -77,6 +79,7 @@ export class Ground {
     }
     for (const at of used) for (const k of at) if (all[k]) { this.h[k] = all[k] > 1e6 ? top[k] / all[k] : (this.bare[k] + top[k]) / (1 + all[k]); top[k] = all[k] = 0; }
     this.version++;
+    this.top = -Infinity; for (const v of this.h) if (v > this.top) this.top = v;
     return true;
   }
   private scratch = { top: new Float64Array(SIZE * SIZE), all: new Float64Array(SIZE * SIZE), owner: new Int32Array(SIZE * SIZE) };
@@ -107,17 +110,25 @@ export class Ground {
     return out;
   }
 
-  at(x: number, z: number): number {
-    const a = Math.max(0, Math.min(SIZE - 1.001, (x + REACHES) / STEP)), b = Math.max(0, Math.min(SIZE - 1.001, (z + REACHES) / STEP)), i = Math.floor(a), j = Math.floor(b), u = a - i, v = b - j, k = j * SIZE + i, h = this.h;
+  at(x: number, z: number): number { return this.between(this.h, x, z); }
+  /** How much higher the ground is here than without any houses. */
+  raised(x: number, z: number): number { return this.between(this.h, x, z) - this.between(this.bare, x, z); }
+  private between(h: Float32Array, x: number, z: number): number {
+    const a = Math.max(0, Math.min(SIZE - 1.001, (x + REACHES) / STEP)), b = Math.max(0, Math.min(SIZE - 1.001, (z + REACHES) / STEP)), i = Math.floor(a), j = Math.floor(b), u = a - i, v = b - j, k = j * SIZE + i;
     return u + v <= 1 ? h[k] + (h[k + 1] - h[k]) * u + (h[k + SIZE] - h[k]) * v : h[k + SIZE + 1] + (h[k + SIZE] - h[k + SIZE + 1]) * (1 - u) + (h[k + 1] - h[k + SIZE + 1]) * (1 - v);
   }
-  /** How far along a line of sight it comes down to `y` above the ground, or null. */
+  /** The ground as it is now, which stays like this whatever is built: to draw on. */
+  still(): Ground { return Object.create(this, { h: { value: this.h.slice() }, top: { value: this.top } }) as Ground; }
+  private top = 0;
+  /** How far along a line of sight is the ground, or what is y above it? `d` has length 1. */
   meet(o: readonly [number, number, number], d: readonly [number, number, number], y = 0): number | null {
     const over = (t: number) => o[1] + d[1] * t - y - this.at(o[0] + d[0] * t, o[2] + d[2] * t);
-    // Nothing is higher than this, or lower.
-    const TOP = 9 + y, t0 = o[1] > TOP ? (d[1] < 0 ? (TOP - o[1]) / d[1] : -1) : 0;
+    // Nothing is higher than this.
+    const TOP = this.top + 0.01 + y; let t0 = o[1] > TOP ? (d[1] < 0 ? (TOP - o[1]) / d[1] : -1) : 0;
     if (t0 < 0) return null;
-    const flat = Math.hypot(d[0], d[2]);
+    const flat = Math.hypot(d[0], d[2]), far = Math.hypot(o[0], o[2]);
+    // Someone who stands outside sees nothing of this ground before its edge.
+    if (far > BOARD) { const m = (o[0] * d[0] + o[2] * d[2]) / (flat || 1), q = m * m - far * far + BOARD * BOARD; const edge = q > 0 && m < 0 ? Math.max(t0, (-m - Math.sqrt(q)) / flat) : null; if (edge !== null && (over(edge) > 0 || over(t0) <= 0)) t0 = edge; else if (over(t0) <= 0) return null; }
     let t = t0, was = over(t);
     if (was <= 0) return t;
     while (t < t0 + 600) {
