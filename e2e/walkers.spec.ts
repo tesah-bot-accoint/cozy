@@ -7,11 +7,11 @@ const kinds = (page: Page) => page.evaluate(() => window.cozy.editor.doc.things.
 const click = async (page: Page, x: number, z: number, y = 0) => { const [q] = await toScreen(page, [[x, z]], y); await page.mouse.click(...q); };
 const where = (page: Page, i: number) => page.evaluate((i) => { const q = window.cozy.view.where(window.cozy.editor.doc.things[i]); return [q.x, q.z] as [number, number]; }, i);
 
-test('animals and people are put down, each press of the button brings another animal', async ({ page }) => {
+test('animals and people are put down, the animal is the one chosen from the pictures', async ({ page }) => {
   const errors = await open(page); await look(page, [2, 8, 15], [0.4, 0.3, 5]);
   await draw(page, HOUSE); await click(page, 0, 3.25, 0.5);
   const spots: P[] = [[-2.2, 5], [-1, 6.5], [0.3, 5], [1.7, 6.3], [2.9, 5]];
-  for (const [i, name] of ['Cat', 'Dog', 'Hen', 'Sheep', 'Rabbit'].entries()) { await page.click('#tool-animal'); await expect(page.locator('#tool-animal')).toHaveText(name); await click(page, ...spots[i]); }
+  for (const [i, name] of ['Cat', 'Dog', 'Hen', 'Sheep', 'Rabbit'].entries()) { await page.click('#tool-animal'); await page.click(`#choices [data-kind="${name.toLowerCase()}"][data-form="0"]`); await expect(page.locator('#tool-animal')).toHaveText(name); await click(page, ...spots[i]); }
   await page.click('#tool-person'); for (const p of [[-0.6, 4.4], [1.3, 4.5], [4.3, 6.2], [3.4, 7.2], [-2.6, 7.2]] as P[]) await click(page, ...p);
   expect(await kinds(page)).toEqual(['cat', 'dog', 'hen', 'sheep', 'rabbit', ...Array(5).fill('person')]);
   await settle(page); await page.screenshot({ path: 'test-results/walkers.png' });

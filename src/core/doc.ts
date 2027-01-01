@@ -11,7 +11,7 @@ export type LaneKind = 'path' | 'brick';
 export interface Lane { readonly id: number; readonly kind: LaneKind; readonly pts: readonly Pt[]; readonly closed: boolean }
 /** Something that stands on the board by itself. */
 export type ThingKind = 'lamp' | 'tree' | 'bush' | 'flowers' | 'cat' | 'dog' | 'hen' | 'sheep' | 'rabbit' | 'person';
-export interface Thing { readonly id: number; readonly kind: ThingKind; readonly x: number; readonly z: number }
+export interface Thing { readonly id: number; readonly kind: ThingKind; readonly x: number; readonly z: number; /** Which of its kind it is. Left out in older scenes, where chance decided. */ readonly form?: number }
 export interface Doc {
   readonly seed: number;
   readonly nextId: number;

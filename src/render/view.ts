@@ -14,9 +14,9 @@ import { LaneLayer } from './lanes.ts';
 import { OpeningLayer } from './openings.ts';
 import { growth, PlantLayer } from './plants.ts';
 import { RoofLayer } from './roofs.ts';
-import { ThingLayer } from './things.ts';
+import { pictureOf, ThingLayer } from './things.ts';
 import { stroll, WalkerLayer } from './walkers.ts';
-import type { Thing } from '../core/doc.ts';
+import type { Thing, ThingKind } from '../core/doc.ts';
 
 /** The meshes of one World. Worlds waiting in the pool keep theirs, hidden. */
 class Layer {
@@ -214,6 +214,23 @@ export class View {
     if (d.y <= up) return;
     const flat = Math.hypot(d.x, d.z) || 1, k = Math.sqrt(far * far - up * up) / flat;
     this.camera.position.set(t.x + d.x * k, t.y + up, t.z + (Math.hypot(d.x, d.z) ? d.z * k : far)); this.controls.update();
+  }
+  /** Draw small pictures of things, one for each canvas. */
+  portraits(list: { kind: ThingKind; form: number; canvas: HTMLCanvasElement }[]) {
+    const r = this.renderer, scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 60), light = new THREE.DirectionalLight('#fff0dc', 3.2), box = new THREE.Box3(), mid = new THREE.Vector3(), full = new THREE.Vector2(), mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+    r.getSize(full); const px = Math.min(96, full.x, full.y), s = px * r.getPixelRatio(), shadows = r.shadowMap.needsUpdate;
+    light.position.set(-3, 5, 4); scene.add(light, new THREE.HemisphereLight('#eef0ff', '#b9a890', 2.2)); scene.background = new THREE.Color('#efe7e2');
+    r.shadowMap.needsUpdate = false; r.setViewport(0, 0, px, px); r.setScissor(0, 0, px, px); r.setScissorTest(true);
+    for (const { kind, form, canvas } of list) {
+      const { shape, size } = pictureOf(kind, form), m = new THREE.Mesh(shape, mat); m.rotation.y = kind === 'tree' || kind === 'bush' || kind === 'flowers' ? 0.4 : 0.6; scene.add(m);
+      shape.computeBoundingBox(); box.copy(shape.boundingBox!); box.getCenter(mid); const far = (box.getSize(new THREE.Vector3()).length() / size) * 2.1;
+      // A child is shown next to the size of a grown-up.
+      if (size < 1) mid.y *= 1.25;
+      cam.position.set(mid.x, mid.y + far * 0.22, mid.z + far); cam.lookAt(mid); r.render(scene, cam); scene.remove(m);
+      const c = canvas.getContext('2d')!; c.drawImage(r.domElement, 0, r.domElement.height - s, s, s, 0, 0, canvas.width, canvas.height);
+    }
+    // Put the village back before anyone sees.
+    r.setScissorTest(false); r.setViewport(0, 0, full.x, full.y); r.shadowMap.needsUpdate = shadows; mat.dispose(); r.render(this.scene, this.camera);
   }
   redraw() { this.dirty = true; this.renderer.shadowMap.needsUpdate = true; }
 

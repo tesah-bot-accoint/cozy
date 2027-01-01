@@ -80,10 +80,14 @@ export class LandMap {
   }
   private say(what = '') { this.label.textContent = what || 'Where should your village stand?'; }
   get open() { return this.box.open; }
-  show([x, z]: Pt, region: RegionKind) {
-    if (this.box.open) return;
+  /** Show where the village is. */
+  mark([x, z]: Pt, region: RegionKind) {
     this.pin.style.left = `${((x + LAND_X) / (2 * LAND_X)) * 100}%`; this.pin.style.top = `${((z + LAND_Z) / (2 * LAND_Z)) * 100}%`;
     for (const [k, b] of this.buttons) b.setAttribute('aria-pressed', String(k === region));
+  }
+  show([x, z]: Pt, region: RegionKind) {
+    if (this.box.open) return;
+    this.mark([x, z], region);
     this.say(); this.box.showModal(); this.buttons.get(region)!.focus({ preventScroll: true });
     if (this.canvas.dataset.done) return;
     this.job ??= paint(this.canvas.getContext('2d')!);

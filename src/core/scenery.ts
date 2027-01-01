@@ -42,6 +42,18 @@ const WILD: Record<RegionKind, [GrowthKind, number][]> = {
   mountains: [['rock', 0.16], ['fir', 0.14]], coast: [['palm', 0.06], ['rock', 0.05]], savanna: [['acacia', 0.11], ['bush', 0.06], ['rock', 0.02]], desert: [['cactus', 0.12], ['rock', 0.07]], jungle: [['palm', 0.45], ['leafy', 0.3], ['bush', 0.12]],
 };
 
+/** The triangles between the points of the ground, three at a time. Every other ring is turned by half a step. */
+export function triangles(): number[] {
+  const out: number[] = [];
+  for (let i = 0; i + 1 < RINGS; i++) for (let j = 0; j < SPOKES; j++) out.push(...quad(i, j));
+  return out;
+}
+function quad(i: number, j: number): number[] {
+  const a = i * SPOKES + j, b = i * SPOKES + ((j + 1) % SPOKES), p = a + SPOKES, q = b + SPOKES;
+  return i % 2 ? [a, b, q, a, q, p] : [a, b, p, b, q, p];
+}
+const ringAt = (i: number) => { const t = i / (RINGS - 1); return WORLD_RADIUS + (SIGHT - WORLD_RADIUS) * (0.35 * t + 0.65 * t * t); };
+
 const known = new Map<string, Scenery>();
 export function scenery(place: Pt): Scenery {
   const key = place.join();
@@ -51,10 +63,15 @@ export function scenery(place: Pt): Scenery {
 }
 function make([px, pz]: Pt): Scenery {
   const level = heightAt(px, pz), here = landAt(px, pz).kind, felt = rgb(REGIONS[here === 'water' ? 'meadow' : here].felt);
-  const height = (x: number, z: number) => { const r = Math.hypot(x, z), t = step(EDGE + 5, 130, r); return Math.min(cap(r) + FLAT, FLAT + (heightAt(px + x, pz + z) - level - FLAT) * t); };
+  const height = (x: number, z: number) => {
+    const r = Math.hypot(x, z), h = heightAt(px + x, pz + z), slow = step(EDGE + 5, 130, r);
+    // Hills rise slowly from the board, but water begins where it is on the map.
+    const t = slow + (step(EDGE + 2, EDGE + 22, r) - slow) * step(2.5, 0, h);
+    return Math.min(cap(r) + FLAT, FLAT + (h - level - FLAT) * t);
+  };
   const n = RINGS * SPOKES, ground = { x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), color: new Float32Array(n * 3) };
   for (let i = 0, k = 0; i < RINGS; i++) for (let j = 0; j < SPOKES; j++, k++) {
-    const t = i / (RINGS - 1), r = WORLD_RADIUS + (SIGHT - WORLD_RADIUS) * (0.35 * t + 0.65 * t * t), a = ((j + (i % 2) / 2) / SPOKES) * 2 * Math.PI, x = Math.cos(a) * r, z = Math.sin(a) * r, y = height(x, z);
+    const r = ringAt(i), a = ((j + (i % 2) / 2) / SPOKES) * 2 * Math.PI, x = Math.cos(a) * r, z = Math.sin(a) * r, y = height(x, z);
     ground.x[k] = x; ground.y[k] = y; ground.z[k] = z;
     const e = 4 + r * 0.012, steep = Math.hypot(height(x + e, z) - y, height(x, z + e) - y) / e;
     // Borders between regions are soft.
@@ -62,6 +79,19 @@ function make([px, pz]: Pt): Scenery {
     const near = step(44, 62, r); for (let m = 0; m < 3; m++) c[m] = felt[m] + (c[m] - felt[m]) * near;
     const shade = near < 0.5 ? 1 : 0.95 + 0.1 * hash(i, j, 3); for (let m = 0; m < 3; m++) ground.color[k * 3 + m] = Math.min(1, c[m] * shade);
   }
+  /** Height of the ground as it is drawn, between its points. */
+  const standOn = (x: number, z: number): number => {
+    const r = Math.hypot(x, z), turn = ((Math.atan2(z, x) / (2 * Math.PI)) * SPOKES + SPOKES) % SPOKES, { x: X, y: Y, z: Z } = ground;
+    let i = 0; while (i + 2 < RINGS && ringAt(i + 1) < r) i++;
+    for (const m of [i, i + 1, i - 1]) if (m >= 0 && m + 1 < RINGS) for (const n of [0, -1, 1]) {
+      const q = quad(m, (Math.floor(turn) + n + SPOKES) % SPOKES);
+      for (const k of [0, 3]) {
+        const a = q[k], b = q[k + 1], c = q[k + 2], d = (Z[b] - Z[c]) * (X[a] - X[c]) + (X[c] - X[b]) * (Z[a] - Z[c]), u = ((Z[b] - Z[c]) * (x - X[c]) + (X[c] - X[b]) * (z - Z[c])) / d, v = ((Z[c] - Z[a]) * (x - X[c]) + (X[a] - X[c]) * (z - Z[c])) / d;
+        if (u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) return u * Y[a] + v * Y[b] + (1 - u - v) * Y[c];
+      }
+    }
+    return height(x, z);
+  };
   // Wild plants stand where they stand, wherever you look from: their spots belong to the land. Far away there are fewer and larger ones.
   const growth: Growth[] = [];
   for (const [cell, from, to, big, salt] of [[9, WORLD_RADIUS + 10, 150, 1, 500], [15, 150, 330, 1.5, 600]]) {
@@ -76,7 +106,7 @@ function make([px, pz]: Pt): Scenery {
         const cold = wz < -LAND_Z * 0.3;
         if (kind === 'palm' && q.kind === 'coast' && wz < 0) kind = 'fir';
         if (kind === 'fir' && q.h > 62) kind = 'rock';
-        const y = height(x, z);
+        const y = standOn(x, z);
         if (y > -level + 0.4) growth.push({ kind, x, y: y - 0.1, z, size: big * (0.75 + 0.6 * h(3)) * (kind === 'rock' && q.kind === 'mountains' ? 1.5 : 1), turn: h(4) * 6.2832, tone: h(5), snowy: q.kind === 'snow' || (cold && q.kind === 'mountains') });
         break;
       }

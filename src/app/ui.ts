@@ -1,11 +1,13 @@
 import { placeOf, regionOf } from '../core/land.ts';
+import type { ThingKind } from '../core/doc.ts';
+import { Choices } from './choices.ts';
 import { LandMap } from './map.ts';
 import { part } from '../core/daytime.ts';
 import { ANIMALS } from '../core/things.ts';
 import type { Editor, Tool } from './editor.ts';
 import type { Storage } from './storage.ts';
 
-const animal = (name: string, next: string) => `Click to add a ${name}, and it goes for a stroll. Press the button again for a ${next}. Click a ${name} to take it away.`;
+const animal = (name: string) => `Click to add a ${name}, and it goes for a stroll. Click a ${name} to take it away.`;
 const TURN = matchMedia('(hover: none) and (pointer: coarse)').matches ? 'Two fingers turn and zoom.' : 'Right-drag to turn.';
 const HINTS: Record<Tool, string> = {
   build: `Drag to draw walls. Click one low for a door, higher for a window. ${TURN}`,
@@ -17,7 +19,7 @@ const HINTS: Record<Tool, string> = {
   tree: 'Click to plant a tree, drag for a row. Click a tree to take it away.',
   bush: 'Click to plant a bush, drag for a hedge. Click a bush to take it away.',
   flowers: 'Click for a bed of flowers, drag for a row. Click one to take it away.',
-  cat: animal('cat', 'dog'), dog: animal('dog', 'hen'), hen: animal('hen', 'sheep'), sheep: animal('sheep', 'rabbit'), rabbit: animal('rabbit', 'cat'),
+  cat: animal('cat'), dog: animal('dog'), hen: animal('hen'), sheep: animal('sheep'), rabbit: animal('rabbit'),
   person: 'Click to add someone, and they go for a stroll. Click someone to take them away.',
 };
 
@@ -30,6 +32,9 @@ export function buildUi(editor: Editor, storage: Storage) {
     parent.append(b);
     return b;
   };
+  const choices = new Choices(editor);
+  /** Take up this tool and show what there is to choose from. The same button again puts the pictures away. */
+  const pick = (what: string, kind?: ThingKind) => { const shut = choices.shown === what; if (kind) editor.setTool(kind); else editor.setAnimal(); if (!shut) choices.show(what, document.getElementById(`tool-${what}`)!); };
   const tool: Partial<Record<Tool, HTMLButtonElement>> = {
     build: button(tools, 'tool-build', 'Build', 'Build (B)', () => editor.setTool('build')),
     move: button(tools, 'tool-move', 'Move', 'Move (M)', () => editor.setTool('move')),
@@ -37,12 +42,12 @@ export function buildUi(editor: Editor, storage: Storage) {
     path: button(extras, 'tool-path', 'Path', 'Path of stepping stones (P)', () => editor.setTool('path')),
     brick: button(extras, 'tool-brick', 'Road', 'Brick road (N)', () => editor.setTool('brick')),
     lamp: button(extras, 'tool-lamp', 'Lamp', 'Lamp (L)', () => editor.setTool('lamp')),
-    tree: button(extras, 'tool-tree', 'Tree', 'Tree (T)', () => editor.setTool('tree')),
-    bush: button(extras, 'tool-bush', 'Bush', 'Bush (U)', () => editor.setTool('bush')),
-    flowers: button(extras, 'tool-flowers', 'Flowers', 'Flower bed (F)', () => editor.setTool('flowers')),
+    tree: button(extras, 'tool-tree', 'Tree', 'Tree (T)', () => pick('tree', 'tree')),
+    bush: button(extras, 'tool-bush', 'Bush', 'Bush (U)', () => pick('bush', 'bush')),
+    flowers: button(extras, 'tool-flowers', 'Flowers', 'Flower bed (F)', () => pick('flowers', 'flowers')),
   };
-  const animals = button(extras, 'tool-animal', 'Animal', 'Animal (A): press again for another one', () => editor.nextAnimal());
-  tool.person = button(extras, 'tool-person', 'Person', 'Person (H)', () => editor.setTool('person'));
+  const animals = button(extras, 'tool-animal', 'Animal', 'Animal (A)', () => pick('animal'));
+  tool.person = button(extras, 'tool-person', 'Person', 'Person (H)', () => pick('person', 'person'));
   const lift = button(actions, 'lift', 'Lift roofs', 'Take the roofs off to build inside, or put them back (R)', () => editor.liftRoofs());
   const evening = button(actions, 'evening', 'Evening', 'Hurry on to the evening, or to the next day (V)', () => editor.setEvening());
   const map = new LandMap((to) => editor.goTo(to));
@@ -57,6 +62,12 @@ export function buildUi(editor: Editor, storage: Storage) {
   actions.append(file);
   button(actions, 'save', 'Save', 'Save the scene as a file', () => storage.download());
   button(actions, 'open', 'Open', 'Open a saved scene', () => file.click());
+  // Explanations at the bottom, for those who want them.
+  let tips = true; try { tips = localStorage.getItem('hearthdoodle:tips') !== 'off'; } catch { /* Not kept. */ }
+  const tipsButton = button(actions, 'tips', 'Tips', 'Show or hide the explanations (I)', () => editor.toggleTips());
+  editor.toggleTips = () => { tips = !tips; try { localStorage.setItem('hearthdoodle:tips', tips ? 'on' : 'off'); } catch { /* Not kept. */ } explain(); };
+  let quiet = 0;
+  const explain = () => { clearTimeout(quiet); tipsButton.setAttribute('aria-pressed', String(tips)); hint.textContent = tips ? HINTS[editor.tool] : ''; };
   // The time of day: a slider from sunrise round to sunrise, and a button that holds the clock.
   const clock = document.createElement('div'), time = document.createElement('input');
   clock.id = 'clock'; clock.setAttribute('role', 'group'); clock.setAttribute('aria-label', 'Time of day'); actions.append(clock);
@@ -99,8 +110,10 @@ export function buildUi(editor: Editor, storage: Storage) {
     undo.disabled = !editor.history.canUndo; redo.disabled = !editor.history.canRedo; clear.disabled = editor.empty;
     lift.setAttribute('aria-pressed', String(editor.view.lifted));
     editor.view.onClock();
-    hint.textContent = HINTS[editor.tool];
+    choices.close(); explain();
+    if (map.open) map.mark(placeOf(editor.doc), regionOf(editor.doc));
   };
-  editor.onNote = (text) => { hint.textContent = text; };
+  // Without the explanations, news shows for a moment only.
+  editor.onNote = (text) => { clearTimeout(quiet); hint.textContent = text; if (!tips) quiet = window.setTimeout(explain, 4000); };
   editor.onChange();
 }

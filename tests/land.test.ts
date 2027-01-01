@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WORLD_RADIUS } from '../src/core/constants.ts';
 import { addWall, emptyDoc, type Doc, type Pt } from '../src/core/doc.ts';
 import { HOME, LAND_X, LAND_Z, landAt, placeOf, REGIONS, settle, spotIn, type RegionKind } from '../src/core/land.ts';
-import { scenery, SIGHT } from '../src/core/scenery.ts';
+import { scenery, SIGHT, triangles } from '../src/core/scenery.ts';
 import { meadow } from '../src/core/plants.ts';
 import { World } from '../src/core/world.ts';
 import { History } from '../src/app/history.ts';
@@ -66,6 +66,26 @@ describe('the scenery around the board', () => {
     for (const [k, grows] of [['forest', 'leafy'], ['pines', 'fir'], ['snow', 'fir'], ['jungle', 'palm'], ['desert', 'cactus'], ['savanna', 'acacia'], ['mountains', 'rock']] as const) {
       const n = scenery(spotIn(k)).growth.filter((t) => t.kind === grows).length; expect(n, k).toBeGreaterThan(20);
     }
+  });
+  // Found in the forty-second review.
+  it('everything that grows stands on the ground as it is drawn', () => {
+    for (const p of [[187, 382], [92, 557], [-218, -112], [192, -426], HOME] as Pt[]) {
+      const { ground: { x, y, z }, growth } = scenery(p), tri = triangles(); let seen = 0;
+      for (const t of growth.filter((_, i) => i % 4 === 0)) for (let k = 0; k < tri.length; k += 3) {
+        const [a, b, c] = [tri[k], tri[k + 1], tri[k + 2]], d = (z[b] - z[c]) * (x[a] - x[c]) + (x[c] - x[b]) * (z[a] - z[c]), u = ((z[b] - z[c]) * (t.x - x[c]) + (x[c] - x[b]) * (t.z - z[c])) / d, v = ((z[c] - z[a]) * (t.x - x[c]) + (x[a] - x[c]) * (t.z - z[c])) / d;
+        if (u < 0 || v < 0 || u + v > 1) continue;
+        const over = t.y - (u * y[a] + v * y[b] + (1 - u - v) * y[c]); expect(over).toBeLessThan(0.02); expect(over).toBeGreaterThan(-0.3); seen++; break;
+      }
+      expect(seen).toBeGreaterThan(growth.length / 5);
+    }
+  });
+  it('a river beside the village on the map is there in the view', () => {
+    let wet = 0, shown = 0;
+    for (const at of [[-560, -35], [-700, -10], [420, 90], [700, 50], [1015, -21], [-150, 480]]) {
+      const p = settle(at[0], at[1]), { ground: { x, y, z }, water } = scenery(p);
+      for (let i = 0; i < x.length; i++) { const r = Math.hypot(x[i], z[i]); if (r > 64 && r < 130 && landAt(p[0] + x[i], p[1] + z[i]).h < -0.8) { wet++; if (y[i] < water) shown++; } }
+    }
+    expect(wet).toBeGreaterThan(100); expect(shown / wet).toBeGreaterThan(0.9);
   });
   it('is the same every time, and quick', () => {
     const a = JSON.stringify(scenery(spotIn('pines'))); const t = performance.now(); scenery([HOME[0] + 1, HOME[1]]); expect(performance.now() - t).toBeLessThan(250); expect(JSON.stringify(scenery(spotIn('pines')))).toBe(a);

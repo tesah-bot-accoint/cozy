@@ -3,7 +3,7 @@ import { addLane, addOpening, addWall, emptyDoc, removeLane, removeOpening, remo
 import { findRoom } from '../core/openings.ts';
 import { strokeToPath } from '../core/stroke.ts';
 import { dragLane, laneAt, strokeToLane } from '../core/lanes.ts';
-import { addRow, addThing, ANIMALS, KINDS, moveThing, pickThing, removeThing, THINGS } from '../core/things.ts';
+import { addRow, addThing, ANIMALS, CHOICES, KINDS, moveThing, pickThing, removeThing, THINGS } from '../core/things.ts';
 import { dragWall } from '../core/move.ts';
 import { WorldPool } from '../core/pool.ts';
 import { warmUp } from '../core/warmup.ts';
@@ -127,6 +127,7 @@ export class Editor {
   liftRoofs(off = !this.view.lifted) { this.cancel(); this.view.lifted = off; this.onChange(); }
   /** Hurry on to the evening or to the next day. Not an edit either. */
   setEvening(on = !this.view.evening) { this.view.evening = on; this.onChange(); }
+  toggleTips = () => {};
   showMap = () => {};
   openMap() { this.cancel(); this.showMap(); }
   /** Move the village to another place in the land, with all there is in it. */
@@ -139,7 +140,11 @@ export class Editor {
   /** Let time go by, or hold it. */
   runClock(on = !this.view.running && !this.view.hurrying) { this.view.running = on; if (!on) this.view.rest(); this.view.onClock(); }
   /** The animal to put down next; asked again while it is in hand, another one. */
-  nextAnimal() { const i = (ANIMALS as string[]).indexOf(this.tool); this.animal = i < 0 ? this.animal : ANIMALS[(i + 1) % ANIMALS.length]; this.setTool(this.animal); }
+  /** Which one of each kind is set down. It changes only when someone chooses another. */
+  readonly forms = Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<ThingKind, number>;
+  choose(kind: ThingKind, form: number) { this.forms[kind] = form; if ((ANIMALS as string[]).includes(kind)) this.animal = kind; this.setTool(kind); }
+  setAnimal() { this.setTool(this.animal); }
+  private form(kind: ThingKind) { return CHOICES[kind] > 1 ? this.forms[kind] : undefined; }
   private animal: ThingKind = ANIMALS[0];
   setTool(t: Tool) { this.cancel(); this.tool = t; this.onChange(); }
 
@@ -239,7 +244,7 @@ export class Editor {
     const p: Pt | null = wall ? [wall.x - (d.x / flat) * 0.25, wall.z - (d.z / flat) * 0.25] : this.view.onPlane(e.clientX, e.clientY);
     if (!p || Math.hypot(...p) > WORLD_RADIUS + 1.6) { this.onNote('That is off the board.'); return; }
     if (this.behindRoof(e.clientX, e.clientY, { wall: 0, s: 0, x: p[0], y: wall?.y ?? 0, z: p[1] })) { this.onNote(ROOFED); return; }
-    const next = addThing(this.doc, kind, p[0], p[1]);
+    const next = addThing(this.doc, kind, p[0], p[1], this.form(kind));
     if (next !== this.doc && this.lost(next, next.things[next.things.length - 1].id)) this.onNote(ROOFED);
     else if (next === this.doc) this.onNote(`There is no room for ${kind === 'flowers' ? kind : `a ${kind}`} here.`); else this.commit(next, t);
   }
@@ -282,7 +287,7 @@ export class Editor {
   private result(g: Gesture): Doc {
     g.roofed = false;
     if (isLane(this.tool)) { const p = strokeToLane(trace(g.stroke, 0, 0)); if (p && p.pts.every(([x, z]) => this.hidden(x, 0, z))) { g.roofed = true; return g.base; } return p ? addLane(g.base, this.tool, p.pts, p.closed) : g.base; }
-    if (isThing(this.tool)) return addRow(g.base, this.tool, trace(g.stroke, 0, 0), (x, z) => { const no = this.hidden(x, 0, z); g.roofed ||= no; return !no; });
+    if (isThing(this.tool)) return addRow(g.base, this.tool, trace(g.stroke, 0, 0), (x, z) => { const no = this.hidden(x, 0, z); g.roofed ||= no; return !no; }, this.form(this.tool));
     if (this.tool === 'move' && g.thing) {
       if (!g.grab || !g.last) return g.base;
       // Not under or behind a roof, where it would be lost: it waits at the last spot in sight.
@@ -346,10 +351,11 @@ export class Editor {
     if (k === '7' || k === 't') this.setTool('tree');
     if (k === '8' || k === 'u') this.setTool('bush');
     if (k === '9' || k === 'f') this.setTool('flowers');
-    if ((k === '0' || k === 'a') && !e.repeat) this.nextAnimal();
+    if ((k === '0' || k === 'a') && !e.repeat) this.setAnimal();
     if (k === 'h') this.setTool('person');
     if (k === 'v' && !e.repeat) this.setEvening();
     if (k === 'r' && !e.repeat) this.liftRoofs();
+    if (k === 'i' && !e.repeat) this.toggleTips();
     if (k === 'g' && !e.repeat) { e.preventDefault(); this.openMap(); }
     if (k === 'c' && !e.repeat) this.runClock();
   }

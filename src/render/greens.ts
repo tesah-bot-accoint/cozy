@@ -1,7 +1,5 @@
 import * as THREE from 'three';
-import type { RegionKind } from '../core/land.ts';
 import { hash } from '../core/rng.ts';
-import { FIR } from '../core/things.ts';
 import { facets, parts, type Part } from './shapes.ts';
 
 /** A lump of leaves: a ball with dents, lit from above by lighter tops. */
@@ -48,7 +46,7 @@ const BEDS = [['#e2705f', '#f2b352'], ['#f0a8bf', '#fff1e2'], ['#8f7fd0', '#f4d2
 });
 export const SHAPES: Record<'tree' | 'bush' | 'flowers', THREE.BufferGeometry[]> = { tree: TREES, bush: BUSHES, flowers: BEDS };
 
-// Other regions have trees of their own. Each keeps to the room of the four above: a bare trunk, and a crown no wider than theirs; the last one may have branches low down.
+// Trees of other countries. They keep to the room of the four above: a bare trunk, and a crown no wider than theirs. Only the firs have branches low down.
 const disc = (r: number, flat: number) => facets(new THREE.IcosahedronGeometry(r, 1)).scale(1, flat, 1);
 const palm = (lean: number, low: string, high: string, nuts: string): THREE.BufferGeometry => {
   const top = 2.75, x = lean * 0.2;
@@ -74,16 +72,11 @@ const cactus = (h: number, arms: [angle: number, y: number, long: number][], blo
   const green = '#5c9065', pale = '#74a873', rib = (r: number, len: number) => facets(new THREE.CapsuleGeometry(r, len, 3, 9));
   return parts([[rib(0.2, h - 0.4), green, 0, h / 2], [dot(0.09), bloom, 0, h + 0.02], ...arms.flatMap(([a, y, long]): Part[] => { const x = Math.cos(a), z = Math.sin(a); return [[tube(0.09, 0.09, 0.4, 8).rotateZ(1.5708).rotateY(-a), green, x * 0.3, y, z * 0.3], [rib(0.1, long), pale, x * 0.5, y + long / 2 + 0.02, z * 0.5], [dot(0.055), bloom, x * 0.5, y + long + 0.13, z * 0.5]]; })]);
 };
-const PALMS = [palm(1, '#4f8a4a', '#74ad58', '#7a5236'), palm(-1, '#5a944e', '#8abb62', '#d9a441'), palm(0.4, '#468050', '#6ba45c', '#7a5236')];
-const PINES = [pine(false, 0), pine(false, 1), pine(false, 2)], WHITE = [pine(true, 0), pine(true, 1), pine(true, 2), snowFir];
-const ACACIAS = [acacia(0, '#8c9a4a', '#a9b25a'), acacia(1, '#98a150', '#b6ba66'), acacia(2, '#85944a', '#a0aa55'), acacia(3, '#a39a4c', '#c2b65f')];
-const CACTI = [cactus(2.5, [[0.3, 1.7, 0.5], [3.3, 1.66, 0.7]], '#f0a8bf'), cactus(2.9, [[1.2, 1.75, 0.8]], '#fff1e2'), cactus(2.2, [[2, 1.64, 0.35], [4.6, 1.7, 0.45], [0, 1.68, 0.3]], '#e2705f'), cactus(3.1, [[0.8, 1.9, 0.6], [3.6, 1.7, 0.9]], '#f2b352')];
-const LOCAL: Record<RegionKind, THREE.BufferGeometry[]> = {
-  meadow: TREES, forest: TREES, pines: [...PINES, TREES[FIR]], snow: WHITE, mountains: [PINES[0], PINES[1], TREES[0], TREES[FIR]], coast: [PALMS[0], PALMS[1], PINES[2], PALMS[2]],
-  savanna: ACACIAS, desert: CACTI, jungle: [PALMS[0], PALMS[1], TREES[0], PALMS[2]],
-};
-/** What the Tree button plants in this region. */
-export const treesOf = (region: RegionKind): THREE.BufferGeometry[] => LOCAL[region];
+TREES.push(
+  palm(1, '#4f8a4a', '#74ad58', '#7a5236'), palm(-1, '#5a944e', '#8abb62', '#d9a441'),
+  cactus(2.9, [[0.3, 1.7, 0.6], [3.3, 1.9, 0.5]], '#f0a8bf'), cactus(2.2, [[2, 1.64, 0.35], [4.6, 1.7, 0.45], [0, 1.68, 0.3]], '#f2b352'),
+  acacia(0, '#8c9a4a', '#a9b25a'), pine(false, 0), pine(true, 0), snowFir,
+);
 
 /** Stands under whatever grows indoors. The plant comes out of it at this height. */
 export const POT_H = 0.27;

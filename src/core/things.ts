@@ -30,10 +30,14 @@ export const WALKERS: readonly ThingKind[] = [...ANIMALS, 'person'];
 export const FIGURE: Partial<Record<ThingKind, number>> = Object.fromEntries(WALKERS.map((k) => [k, THINGS[k].r]));
 /** Trees, bushes and flower beds come in several shapes. */
 const FORMS: Partial<Record<ThingKind, number>> = { tree: 4, bush: 3, flowers: 3 };
-export const FIR = 3;
-export const shapeOf = (t: Thing): number => Math.floor(hash(t.id, 93) * (FORMS[t.kind] ?? 1));
+export const FIR = 3, SNOW_FIR = 11;
+/** How many there are to choose from. People come in six looks, each grown-up and then as a child. */
+export const CHOICES: Record<ThingKind, number> = { lamp: 1, tree: 12, bush: 3, flowers: 3, cat: 3, dog: 3, hen: 3, sheep: 3, rabbit: 3, person: 12 };
+export const LOOKS = 6;
+/** Which of its kind this is. */
+export const shapeOf = (t: Thing): number => t.form ?? (t.kind === 'person' ? Math.floor(hash(t.id, 94) * LOOKS) + (hash(t.id, 95) < 0.35 ? LOOKS : 0) : WALKERS.includes(t.kind) ? Math.floor(hash(t.id, 94) * CHOICES[t.kind]) : Math.floor(hash(t.id, 93) * (FORMS[t.kind] ?? 1)));
 /** How wide it is at the height of a person, full grown. A fir has branches down to the ground. */
-export const spread = (kind: ThingKind, shape: number): number => (kind === 'tree' ? (shape === FIR ? 1 : 0.3) : kind === 'bush' ? 0.64 : kind === 'flowers' ? 0.53 : THINGS[kind].foot);
+export const spread = (kind: ThingKind, shape: number): number => (kind === 'tree' ? (shape === FIR || shape === SNOW_FIR ? 1 : 0.3) : kind === 'bush' ? 0.64 : kind === 'flowers' ? 0.53 : THINGS[kind].foot);
 /** How far a thing may step aside to find room. */
 const ASIDE = 1.9;
 const EDGE = WORLD_RADIUS - 0.5;
@@ -67,16 +71,16 @@ export function room(doc: Doc, kind: ThingKind, x: number, z: number, self = 0):
   return null;
 }
 /** Put one down as close to the spot as there is room. Returns the same doc if there is none. */
-export function addThing(doc: Doc, kind: ThingKind, x: number, z: number): Doc {
+export function addThing(doc: Doc, kind: ThingKind, x: number, z: number, form?: number): Doc {
   const p = room(doc, kind, x, z);
-  return p ? { ...doc, nextId: doc.nextId + 1, things: [...doc.things, { id: doc.nextId, kind, x: p[0], z: p[1] }] } : doc;
+  return p ? { ...doc, nextId: doc.nextId + 1, things: [...doc.things, { id: doc.nextId, kind, x: p[0], z: p[1], ...(form === undefined ? {} : { form }) }] } : doc;
 }
 /** A row of them along a stroke. Nothing is set beyond the edge of the board, where `ok` says no, or beside one of the same kind: that is the same row, drawn again. */
-export function addRow(doc: Doc, kind: ThingKind, stroke: readonly Pt[], ok: (x: number, z: number) => boolean = () => true): Doc {
+export function addRow(doc: Doc, kind: ThingKind, stroke: readonly Pt[], ok: (x: number, z: number) => boolean = () => true, form?: number): Doc {
   const { gap } = THINGS[kind], far = (x: number, z: number) => doc.things.every((t) => t.kind !== kind || len(t.x - x, t.z - z) > 0.6 * gap);
   const set = (x: number, z: number) => {
     if (len(x, z) > EDGE || !far(x, z) || !ok(x, z)) return;
-    const next = addThing(doc, kind, x, z), t = next.things[next.things.length - 1];
+    const next = addThing(doc, kind, x, z, form), t = next.things[next.things.length - 1];
     if (next !== doc && far(t.x, t.z) && ok(t.x, t.z)) doc = next;
   };
   let left = 0;

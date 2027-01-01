@@ -2,7 +2,7 @@
 import { WORLD_RADIUS } from '../core/constants.ts';
 import { emptyDoc, type Doc, type Lane, type OpeningRef, type Pt, type Thing, type Wall } from '../core/doc.ts';
 import { firm } from '../core/land.ts';
-import { THINGS } from '../core/things.ts';
+import { CHOICES, THINGS } from '../core/things.ts';
 import { len } from '../core/geom.ts';
 import { History } from './history.ts';
 
@@ -62,7 +62,10 @@ function lane(v: any): Lane {
 }
 function thing(v: any): Thing {
   need(v && whole(v.id, 1, 1e9) && Object.hasOwn(THINGS, v.kind) && Number.isFinite(v.x) && Number.isFinite(v.z) && len(v.x, v.z) <= WORLD_RADIUS);
-  return { id: v.id, kind: v.kind, x: v.x, z: v.z };
+  const t: Thing = { id: v.id, kind: v.kind, x: v.x, z: v.z };
+  if (v.form === undefined) return t;
+  need(whole(v.form, 0, CHOICES[t.kind] - 1));
+  return { ...t, form: v.form };
 }
 function opening(v: any): OpeningRef {
   need(v && whole(v.id, 1, 1e9) && whole(v.wall, 1, 1e9) && Number.isFinite(v.s) && (v.kind === 'door' || v.kind === 'window'));

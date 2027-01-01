@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Hearthdoodle: draw with the mouse and a little stone village builds itself.",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
     "build": "tsc --noEmit && vite build",
     "onefile": "npm run build && node scripts/onefile.mjs",
     "preview": "vite preview",

@@ -144,8 +144,7 @@ export class World {
     const segsChanged: Seg[] = [], seedsIn: Seed[] = [], seedsOut: Seed[] = [], todo = this.todo;
     if (doc.seed !== this.doc.seed) for (const w of [...this.walls.values()]) this.replaceWall(w, null, segsChanged, seedsIn, seedsOut);
     if (doc.seed !== this.doc.seed || regionOf(doc) !== regionOf(this.doc)) {
-      this.meadow = meadow(doc.seed, regionOf(doc));
-      if (doc.things?.some((t) => t.kind === 'tree')) this.news.things = true; this.news.meadow = true;
+      this.meadow = meadow(doc.seed, regionOf(doc)); this.news.meadow = true;
       for (const k of ['grass', 'flowers'] as const) this.up[k] = new Uint8Array(this.meadow[k].x.length).fill(1);
       for (let t = 0; t < NT * NT; t++) todo.plants.add(t);
       for (const t of this.laneMap.used()) todo.lanes.add(t);
