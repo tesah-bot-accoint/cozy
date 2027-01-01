@@ -47,6 +47,8 @@ const person = ({ skin, hair, coat, trim, top, skirt }: Look) => {
   if (top === 'scarf') list.push([ball(0.185, 0.15, 0.17), trim, 0, head + 0.06, -0.035], [ball(0.05, 0.03, 0.03), trim, 0, head - 0.165, 0.12]);
   return parts(list);
 };
+/** Children are this much smaller. */
+export const CHILD = 0.72;
 export const MODELS: Record<string, THREE.BufferGeometry[]> = {
   cat: [cat('#d99a5b', '#f3e3cd'), cat('#6b6675', '#dcd6d8'), cat('#efe4d6', '#a98567')],
   dog: [dog('#b98658', '#7c5540', '#4b87a0'), dog('#ece1d1', '#8a6a55', '#c8574d'), dog('#5c5158', '#cba27a', '#e0a94b')],

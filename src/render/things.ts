@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import type { Thing } from '../core/doc.ts';
+import type { Thing, ThingKind } from '../core/doc.ts';
 import { hash } from '../core/rng.ts';
-import { POTTED, shapeOf } from '../core/things.ts';
+import { LOOKS, POTTED, shapeOf } from '../core/things.ts';
 import type { World } from '../core/world.ts';
 import { eachGroup, forget, groupOf, lampGlass, nightOnly, shine, spotTexture } from './evening.ts';
 import { pot, POT_H, SHAPES } from './greens.ts';
+import { CHILD, MODELS } from './figures.ts';
 import { facets, parts } from './shapes.ts';
 
 const IRON = '#3d4a55', BRASS = '#c79a52';
@@ -52,6 +53,8 @@ function pools(lamps: readonly Thing[], world: World): THREE.BufferGeometry {
 const poolMat = shine(() => new THREE.MeshBasicMaterial({ map: spot, color: '#744a1e', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
 const haloMat = shine(() => new THREE.PointsMaterial({ map: spot, color: '#b8732e', size: 2.1, sizeAttenuation: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
 
+/** The shape to show for a choice. */
+export const pictureOf = (kind: ThingKind, form: number): { shape: THREE.BufferGeometry; size: number } => ({ shape: isGreen(kind) ? SHAPES[kind][form] : MODELS[kind][form % MODELS[kind].length], size: kind === 'person' && form >= LOOKS ? CHILD : 1 });
 export class ThingLayer {
   private shown: THREE.Object3D[] = [];
   constructor(private parent: THREE.Group) {}

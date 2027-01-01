@@ -15,8 +15,12 @@ Read this first, then continue from the first feature that is not DONE.
 | 9 | More vegetation: trees, bushes, flower beds (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/greens.test.ts`, `tests/things.test.ts`, `e2e/greens.spec.ts` |
 | 10 | Animals (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
 | 11 | People (asked for) | DONE (review 37 found nothing in normal play) | 6 | the same as 10 |
-| 12 | Sunrise and sunset (asked for) | review 41's small finding fixed, in review 42 with 13 | 6 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
-| 13 | Landscapes and map (asked for) | built, running every test | 1 | `tests/land.test.ts`, `e2e/land.spec.ts` |
+| 12 | Sunrise and sunset (asked for) | DONE | 6 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
+| 13 | Landscapes and map (asked for) | DONE | 3 | `tests/land.test.ts`, `e2e/land.spec.ts` |
+| 14 | Choosing from pictures, and Tips on and off (asked for) | DONE | 4 | `tests/choices.test.ts`, `e2e/choices.spec.ts` |
+| 15 | A much larger area to build in (asked for) | planned | 0 | |
+| 16 | Hills and hollows to build on (asked for) | planned | 0 | |
+| 17 | Second storeys, and more (asked for) | planned | 0 | |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -351,7 +355,38 @@ Review 41 found one small fault: with the right button down first, the left one 
 Asked for: the background filled in by itself, landscapes like in real life, different in each region, and a map of it all.
 Round 1: one made-up land (`src/core/land.ts`), what is seen of it from the village (`src/core/scenery.ts`, `src/render/land.ts`) and the map (`src/app/map.ts`). Found by the tests: beaches far from any water; every click on the map went to the south-east, because the map was measured after it had closed. Both fixed.
 
-Choices: the land is invented, and the same for every seed, but follows real rules (cold north and heights, rain from the west, dry behind the mountains). The map and the view are the same land. One village at a time, which moves with all that is in it; moving can be undone and is saved. Old scenes stand in the meadows, where new ones start. Land near the board stays low, and trees draw back in front of it, so that nothing hides the village. What the Tree button plants is the same everywhere, for now.
+Choices: the land is invented, and the same for every seed, but follows real rules (cold north and heights, rain from the west, dry behind the mountains). The map and the view are the same land. One village at a time, which moves with all that is in it; moving can be undone and is saved. Old scenes stand in the meadows, where new ones start. Land near the board stays low, and trees draw back in front of it, so that nothing hides the village.
+
+Review 42 found rocks and bushes floating over hillsides (up to 7 m), because they stood on the exact ground while coarse triangles were drawn: they now stand on what is drawn. A river beside the village on the map began only 80 m away in the view: it now begins near the board. A map left open did not follow when another window moved the village: now it does. A test for each. Left as it is: the first move to a new place holds the page for about a tenth of a second.
+
+### 14. Choosing from pictures, and Tips
+
+Asked for: trees, animals and all of that must not change by themselves, and the explanations can be turned off.
+Until now chance chose which tree, flower bed, coat or person came, each press of Animal brought another animal, and planted trees changed with the region. Now Tree, Bush, Flowers, Animal and Person show pictures, and the chosen one comes every time. It is saved with the scene (`form`). Older scenes have no `form` and look as they did in the meadows.
+Tips (key I) turns the explanations off and on, and is remembered. Why something did not work is still said then, for four seconds.
+
+The first full run found three faults of layout on narrow screens: the top bar too wide at 640 pixels, pictures over the tool buttons, pictures over the explanation. Fixed.
+Also reported from play: a second `npm run dev` ended in red errors. Now it opens the game that is running (`scripts/dev.mjs`, `tests/dev.test.ts`).
+
+Review 43 found: the choice was forgotten after a reload; the pictures could hardly be reached by keyboard, and the keys T, U, F, A and H did not show them; turning Tips on with the pictures open could put the explanation over them; pictures first opened during a reset of the graphics card stayed blank; small things in `dev.mjs`. All fixed, with tests (`dev.mjs` on Windows only by reading). The old test of greens found that the panel hid much of the board: now it is tall and narrow.
+
+Review 44 found: Tab did nothing in the map if the pictures had been open; a choice in one window wiped the one from another; Enter held down opened the pictures again; grown-ups and children not side by side in some windows. All fixed, with tests. Left as it is: in a window of 300 by 500 the animals cover part of the buttons.
+
+Review 45 found one more thing: the kind of animal was still forgotten when another window chose something. Fixed, with a test.
+Results: browser 121 of 122, unit 310 of 311 (the two known wrong tests), speed 40 of 43 (three just as slow on `main`: 17 to 18 ms, and one kind of edit among loose walls 43 ms).
+
+Tests changed because the request replaced what they asked for, for you to look at:
+- `tests/region-trees.test.ts` asked that planted trees change with the region. Replaced by `tests/choices.test.ts`, which asks the opposite and keeps the check that no tree takes too much room.
+- `e2e/walkers.spec.ts`, first test: each press of Animal had to bring another animal. It now chooses the same five from the pictures. Its other checks are unchanged.
+
+### 15 to 17. Larger area, hills, storeys: the plan
+
+Asked for: "I'm limited to one area when I need to be able to interact with the app, I cannot do second stories on building and there is not various land elevation".
+
+- Area: the board of 38 m becomes far larger (`WORLD_RADIUS`, the tile grid, plants, camera, shadows). Edits must stay as quick, so only tiles near an edit may be looked at.
+- Hills: walls, roofs and roads are still worked out on flat ground, and everything is then lifted by the height of the ground below it, in the shaders, from one height map. Lifting straight up opens no gap between stones and makes none overlap, so all rules proved on flat ground still hold. Ground under a house is levelled, with a slope around it. The pointer must find the lifted ground.
+- Storeys: a wall gets a number of storeys. Each storey is a flat scene of its own, set on the one below, with its own doors and windows; only the topmost has a roof. A click with a new tool gives the whole house one more.
+- Scenes saved before must open and stand as they did.
 
 ## Choices made
 - A day lasts ten minutes: sunrise 1.5, day 5, sunset 1.5, night 2. It begins three minutes before sunset, goes by on its own, and can be held. By day and at night the light stands still, which is steady to build by and costs nothing to draw.
@@ -395,7 +430,7 @@ Choices: the land is invented, and the same for every seed, but follows real rul
 - Evening hurries the clock on, to nightfall or to the next morning. Like Lift roofs it is only a way of looking.
 - A wall, road or anything else may be built over a thing: that thing gives way and comes back when there is room again.
 - Trees and bushes do not grow through roofs: indoors they are small, in a pot. Next to a wall they stay small.
-- One Animal button: each press brings the next one (cat, dog, hen, sheep, rabbit).
+- Animal shows pictures of all the animals. What was chosen stays chosen until another is.
 - Animals and people stay within 3.4 m of where they were put and never open doors. What they do is not saved, only where they live. They stand still for those who asked their computer for less motion.
 - With the roofs on, nothing can be put under or behind them. A moved thing waits at the last spot in sight.
 - A tree, lamp or flower bed that a road is drawn over stays, standing in the road; nothing is taken away. New things step aside from roads, people and animals too, but they do walk across them.

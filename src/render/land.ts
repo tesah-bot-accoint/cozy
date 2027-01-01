@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { Pt } from '../core/doc.ts';
 import { REGIONS, type RegionKind } from '../core/land.ts';
-import { RINGS, scenery, SIGHT, SPOKES, type GrowthKind } from '../core/scenery.ts';
+import { scenery, triangles, type GrowthKind } from '../core/scenery.ts';
 import { hash } from '../core/rng.ts';
 import { facets, parts, type Part } from './shapes.ts';
 import { tintGrass } from './plants.ts';
@@ -55,14 +55,9 @@ export class Landscape {
     for (const m of this.shown) { this.group.remove(m); if (m instanceof THREE.InstancedMesh) m.dispose(); else m.geometry.dispose(); }
     this.shown = [];
     const add = (m: THREE.Mesh) => { this.group.add(m); this.shown.push(m); return m; };
-    const s = scenery(place), { x, y, z, color } = s.ground, pos = new Float32Array(x.length * 3), index: number[] = [], c = new THREE.Color(), tint = new Float32Array(color.length);
+    const s = scenery(place), { x, y, z, color } = s.ground, pos = new Float32Array(x.length * 3), c = new THREE.Color(), tint = new Float32Array(color.length);
     for (let i = 0; i < x.length; i++) { pos[i * 3] = x[i]; pos[i * 3 + 1] = y[i]; pos[i * 3 + 2] = z[i]; c.setRGB(color[i * 3], color[i * 3 + 1], color[i * 3 + 2], THREE.SRGBColorSpace).toArray(tint, i * 3); }
-    for (let i = 0; i + 1 < RINGS; i++) for (let j = 0; j < SPOKES; j++) {
-      const a = i * SPOKES + j, b = i * SPOKES + ((j + 1) % SPOKES), p = a + SPOKES, q = b + SPOKES;
-      // Every other ring is turned by half a step.
-      if (i % 2) index.push(a, b, q, a, q, p); else index.push(a, b, p, b, q, p);
-    }
-    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)).setAttribute('color', new THREE.BufferAttribute(tint, 3)).setIndex(index);
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)).setAttribute('color', new THREE.BufferAttribute(tint, 3)).setIndex(triangles());
     g.computeVertexNormals(); add(new THREE.Mesh(g, soil));
     const sets = new Map<THREE.BufferGeometry, typeof s.growth>();
     for (const t of s.growth) { const [plain, white] = SHAPES[t.kind], k = t.snowy && white ? white : plain, l = sets.get(k); if (l) l.push(t); else sets.set(k, [t]); }
@@ -77,5 +72,3 @@ export class Landscape {
     return true;
   }
 }
-/** Nothing of the land is further away than this. */
-export const HORIZON = SIGHT + 240;

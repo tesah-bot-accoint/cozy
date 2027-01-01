@@ -27,7 +27,7 @@ export function merge(base: Doc, mine: Doc, theirs: Doc): Doc {
   for (const t of base.things) if (!at(mine.things, t.id)) doc = removeThing(doc, t.id);
   for (const t of mine.things) {
     const was = at(base.things, t.id);
-    if (!was) doc = addThing(doc, t.kind, t.x, t.z);
+    if (!was) doc = addThing(doc, t.kind, t.x, t.z, t.form);
     else if (was !== t) doc = { ...doc, things: doc.things.map((q) => (q.id === t.id ? t : q)) };
   }
   if (mine.place?.join() !== base.place?.join()) doc = { ...doc, place: mine.place };

@@ -2,11 +2,11 @@
 import * as THREE from 'three';
 import type { Thing } from '../core/doc.ts';
 import { hash } from '../core/rng.ts';
-import { WALKERS } from '../core/things.ts';
+import { LOOKS, shapeOf, WALKERS } from '../core/things.ts';
 import { pose, reroute, strolling, type Stroll } from '../core/walkers.ts';
 import type { World } from '../core/world.ts';
 import { spotTexture } from './evening.ts';
-import { MODELS } from './figures.ts';
+import { CHILD, MODELS } from './figures.ts';
 
 /** How it moves: height of a hop, hops per metre, and how far it rocks from side to side. */
 const GAIT: Record<string, [number, number, number]> = { cat: [0.035, 2.6, 0.05], dog: [0.05, 2.2, 0.06], hen: [0.03, 4, 0.13], sheep: [0.035, 2, 0.06], rabbit: [0.15, 1.8, 0], person: [0.045, 2, 0.085] };
@@ -35,11 +35,11 @@ export class WalkerLayer {
     for (const t of world.things()) {
       if (!WALKERS.includes(t.kind)) continue;
       const route = world.route(t), was = old.get(t.id), same = was && was.t.x === t.x && was.t.z === t.z && was.t.kind === t.kind;
-      const size = t.kind === 'person' && hash(t.id, 95) < 0.35 ? 0.72 : 0.92 + 0.16 * hash(t.id, 96);
+      const form = shapeOf(t), size = t.kind === 'person' && form >= LOOKS ? CHILD : 0.92 + 0.16 * hash(t.id, 96);
       const walk = same ? reroute(t, was.walk, route, stroll.now, world.clearHome(t, this.at(was))) : { route, since: stroll.now, back: null };
       const w: Walker = { t, walk, mesh: null!, i: 0, size };
       this.all.set(t.id, w);
-      const list = MODELS[t.kind], shape = list[Math.floor(hash(t.id, 94) * list.length)], q = sets.get(shape);
+      const list = MODELS[t.kind], shape = list[form % list.length], q = sets.get(shape);
       if (q) q.push(w); else sets.set(shape, [w]);
     }
     const add = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const o = new THREE.InstancedMesh(g, m, n); o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.frustumCulled = false; o.receiveShadow = true; this.parent.add(o); this.shown.push(o); return o; };

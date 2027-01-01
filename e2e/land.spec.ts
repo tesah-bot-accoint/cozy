@@ -35,6 +35,10 @@ test('after a move the new country is in sight, also for someone who looked stra
   await look(page, [14, 5, 28], [0, 2, 0]); const c = await page.evaluate(() => window.cozy.view.camera.position.toArray()); await openMap(page); await page.click('#map [data-region="desert"]');
   expect(await page.evaluate(() => window.cozy.view.camera.position.toArray())).toEqual(c);
 });
+test('the open map follows when another window moves the village', async ({ page, context }) => {
+  await open(page); const other = await context.newPage(); await open(other); await openMap(page); await other.evaluate(() => window.cozy.editor.goTo('mountains'));
+  await expect(page.locator('#map [data-region="mountains"]')).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 }); await expect(page.locator('#map [data-region="meadow"]')).toHaveAttribute('aria-pressed', 'false');
+});
 test('a click in the sea goes to the nearest shore', async ({ page }) => {
   await open(page); await openMap(page); await clickMap(page, 1190, -790); const p = (await place(page))!; expect(p).not.toBeNull(); expect(p[0]).toBeGreaterThan(200); expect(p[1]).toBeLessThan(0);
 });
