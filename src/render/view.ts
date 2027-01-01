@@ -5,28 +5,96 @@ import type { TileMesh, World } from '../core/world.ts';
 import { STRIDE } from '../core/stones.ts';
 import { WORLD_RADIUS } from '../core/constants.ts';
 import { stoneMaterial } from './materials.ts';
+import { dark, DAY_SECONDS, glow, lightAt, MORNING, NIGHTFALL, part, START } from '../core/daytime.ts';
+import { setGlow } from './evening.ts';
+import { Landscape } from './land.ts';
+import { placeOf, regionOf } from '../core/land.ts';
+import { Sky } from './sky.ts';
+import { LaneLayer } from './lanes.ts';
+import { OpeningLayer } from './openings.ts';
+import { growth, PlantLayer } from './plants.ts';
 import { RoofLayer } from './roofs.ts';
+import { ThingLayer } from './things.ts';
+import { stroll, WalkerLayer } from './walkers.ts';
+import type { Thing } from '../core/doc.ts';
 
 /** The meshes of one World. Worlds waiting in the pool keep theirs, hidden. */
 class Layer {
   readonly group = new THREE.Group();
   readonly stones = new Map<number, THREE.Mesh>();
-  readonly roofs = new RoofLayer(this.group);
+  /** All roofs, so that they can be lifted off together. */
+  readonly attic = new THREE.Group();
+  readonly roofs = new RoofLayer(this.attic);
+  readonly openings = new OpeningLayer(this.group);
+  readonly plants = new PlantLayer(this.group);
+  readonly lanes = new LaneLayer(this.group);
+  readonly things = new ThingLayer(this.group);
+  readonly walkers = new WalkerLayer(this.group);
+  constructor() { this.group.add(this.attic); }
 }
-
-const HAZE = new THREE.Color('#d8cfe0');
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(34, 1, 0.5, 260);
+  readonly camera = new THREE.PerspectiveCamera(34, 1, 0.5, 800);
   readonly controls: OrbitControls;
   private layers = new WeakMap<World, Layer>();
   private layer: Layer | null = null;
   onFrame = () => {};
   private stoneMat = stoneMaterial();
   private sun = new THREE.DirectionalLight('#ffe0bd', 3.3);
+  private sky = new THREE.HemisphereLight('#cfd4ff', '#8a9a72', 1.7);
   private dirty = true;
+  private clock = START;
+  /** Where the clock is hurrying to after the Evening button, if it is. */
+  private goal: number | null = null;
+  /** Does time go by on its own? Not for those who asked their computer for less motion. */
+  running = false;
+  onClock = () => {};
+  /** The time of day, from 0 to 1. Only the picture changes: nothing to save or undo. */
+  get time() { return this.clock; }
+  set time(t: number) { this.goal = null; this.clock = ((t % 1) + 1) % 1; this.shine(); this.onClock(); }
+  /** Is it dark, with lamps and windows lit, or soon going to be? */
+  get evening() { return dark(this.goal ?? this.clock); }
+  set evening(on: boolean) { if (on === this.evening) return; const to = on ? NIGHTFALL : MORNING; if (stroll.still) this.time = to; else { this.goal = to; this.onClock(); } }
+  /** While someone has hold of the sun, it stays where they have it. */
+  grabbed = false;
+  get hurrying() { return this.goal !== null; }
+  /** Stay at this moment, also on the way to the evening. */
+  rest() { if (this.goal !== null) this.time = this.clock; }
+  private backdrop = new Sky();
+  private from = new THREE.Vector3();
+  private lit = -1;
+  /** Light the scene as it is at this time. */
+  private shine() {
+    const l = lightAt(this.clock), [p, u] = part(this.clock), c = (to: THREE.Color, v: [number, number, number]) => to.setRGB(...v, THREE.SRGBColorSpace);
+    c(this.scene.background as THREE.Color, l.haze); this.scene.fog!.color.copy(this.scene.background as THREE.Color);
+    c(this.sun.color, l.sun); this.sun.intensity = l.sunlight; c(this.sky.color, l.sky); this.sky.intensity = l.skylight;
+    this.from.set(...l.from); this.sun.position.copy(this.sun.target.position).addScaledVector(this.from, 64.3);
+    this.backdrop.show(l, p === 'night' ? 1 : p === 'sunset' ? Math.max(0, (u - 0.74) / 0.26) : p === 'sunrise' ? Math.max(0, 1 - u / 0.24) : 0);
+    setGlow((g) => glow(g, this.clock)); this.lit = this.clock; this.redraw();
+  }
+  private told = 0;
+  private pass(seconds: number, now: number) {
+    if (this.grabbed) return;
+    if (this.goal !== null) {
+      // Evening and day come in a few seconds, always forwards, like the real ones.
+      const left = (((this.goal - this.clock) % 1) + 1) % 1, by = Math.max(0.0015, left * 2.2 * seconds, 0.12 * seconds);
+      if (left <= by) { this.time = this.goal; return; }
+      this.clock = (this.clock + by) % 1;
+    } else if (this.running) this.clock = (this.clock + seconds / DAY_SECONDS) % 1; else return;
+    // By day and at night the light stands still: nothing to draw.
+    const still = (t: number) => { const [p] = part(t); return p === 'day' || p === 'night' ? p : ''; };
+    if (this.goal !== null || now - this.told > 100) {
+      this.told = now;
+      if (!still(this.clock) || still(this.clock) !== still(this.lit)) this.shine();
+      this.onClock();
+    }
+  }
+  private off = false;
+  /** Are the roofs lifted off, to see and build inside? Only the picture changes: the houses keep their roofs. */
+  get lifted() { return this.off; }
+  set lifted(v: boolean) { this.off = v; if (this.layer) this.layer.attic.visible = !v; this.redraw(); }
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
@@ -36,10 +104,12 @@ export class View {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
-    this.scene.background = HAZE;
-    this.scene.fog = new THREE.Fog(HAZE, 60, 170);
-    this.scene.add(new THREE.HemisphereLight('#cfd4ff', '#8a9a72', 1.7));
-    this.sun.position.set(-17, 24, 13);
+    growth.instant = stroll.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.running = !stroll.still;
+    this.scene.background = new THREE.Color();
+    this.scene.fog = new THREE.Fog('#d8cfe0', 110, 480);
+    this.scene.add(this.backdrop.mesh);
+    this.scene.add(this.sky);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(3072, 3072);
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.03;
@@ -56,24 +126,27 @@ export class View {
     this.controls.addEventListener('change', () => {
       const t = this.controls.target, r = Math.hypot(t.x, t.z);
       if (r > WORLD_RADIUS) { t.x *= WORLD_RADIUS / r; t.z *= WORLD_RADIUS / r; }
-      this.fitSun(); this.dirty = true;
+      this.land.look(this.camera.position.distanceTo(t)); this.fitSun(); this.dirty = true;
     });
     this.controls.update();
+    this.shine();
     this.fitSun();
     addEventListener('resize', () => this.resize());
     this.resize();
+    // The graphics card can be reset, for example after sleep. Three.js sends everything again, but only when asked to draw.
+    canvas.addEventListener('webglcontextrestored', () => this.redraw());
     const tick = () => { requestAnimationFrame(tick); this.onFrame(); this.frame(); };
     requestAnimationFrame(tick);
   }
 
-  /** A round wooden board covered in felt: the scene is a toy on a table. */
+  private felt = new THREE.MeshStandardMaterial({ color: '#7fa07c', roughness: 1 });
+  readonly land = new Landscape(this.felt);
+  /** The round green the village stands on, with the land around it. */
   private addBoard() {
     const R = WORLD_RADIUS + 1.6;
-    const felt = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.5, 128), new THREE.MeshStandardMaterial({ color: '#7fa07c', roughness: 1 }));
+    const felt = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.5, 128), this.felt);
     felt.position.y = -0.25; felt.receiveShadow = true;
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.8, R + 0.2, 1.6, 128), new THREE.MeshStandardMaterial({ color: '#9b7269', roughness: 0.8 }));
-    rim.position.y = -0.92; rim.receiveShadow = true;
-    this.scene.add(felt, rim);
+    this.scene.add(felt, this.land.group);
   }
 
   private fitSun() {
@@ -82,7 +155,7 @@ export class View {
     const x = Math.round(t.x), z = Math.round(t.z);
     if (Math.abs(cam.right - size) > size * 0.15) { cam.left = cam.bottom = -size; cam.right = cam.top = size; cam.near = 1; cam.far = 130; cam.updateProjectionMatrix(); this.renderer.shadowMap.needsUpdate = true; }
     if (this.sun.target.position.x !== x || this.sun.target.position.z !== z) {
-      this.sun.target.position.set(x, 0, z); this.sun.position.set(x - 34, 48, z + 26); this.renderer.shadowMap.needsUpdate = true;
+      this.sun.target.position.set(x, 0, z); this.sun.position.copy(this.sun.target.position).addScaledVector(this.from, 64.3); this.renderer.shadowMap.needsUpdate = true;
     }
   }
 
@@ -102,9 +175,20 @@ export class View {
       if (this.layer) this.scene.remove(this.layer.group);
       this.scene.add(layer.group); this.layer = layer;
     }
+    layer.attic.visible = !this.off;
+    this.land.show(placeOf(world.doc), regionOf(world.doc));
     const news = world.takeNews();
     for (const t of news.tiles) this.stoneTile(layer, t, world.meshes.get(t));
     if (news.roofs) layer.roofs.show(world.roofs());
+    // Walls also hold back the light of lamps.
+    if (news.things || (news.tiles.size && world.things().some((t) => t.kind === 'lamp'))) layer.things.show(world);
+    // A new wall changes walks as well.
+    if (news.things || news.tiles.size) layer.walkers.show(world);
+    if (news.lanes.size) layer.lanes.show(world, news.lanes);
+    if (news.openings) layer.openings.show(world.openings());
+    if (news.meadow) layer.plants.meadow(world.meadow, world);
+    else for (const t of news.plants) layer.plants.ground(t, world);
+    for (const t of news.ivy) layer.plants.climb(t, world.ivy.get(t));
     this.redraw();
   }
 
@@ -121,10 +205,32 @@ export class View {
     else { mesh = new THREE.Mesh(g, this.stoneMat); mesh.castShadow = mesh.receiveShadow = true; stones.set(t, mesh); group.add(mesh); }
   }
 
+  /** Where a thing is right now: animals and people may be out for a walk. */
+  where(t: Thing): { x: number; z: number } { return this.layer?.walkers.where(t) ?? t; }
+
+  /** Look out over the land: someone who looks down steeply would hardly see where the village is now. */
+  lookOut() {
+    const t = this.controls.target, d = this.camera.position.clone().sub(t), far = d.length(), up = 0.24 * far;
+    if (d.y <= up) return;
+    const flat = Math.hypot(d.x, d.z) || 1, k = Math.sqrt(far * far - up * up) / flat;
+    this.camera.position.set(t.x + d.x * k, t.y + up, t.z + (Math.hypot(d.x, d.z) ? d.z * k : far)); this.controls.update();
+  }
   redraw() { this.dirty = true; this.renderer.shadowMap.needsUpdate = true; }
 
   private slow = 0;
+  /** Is anything still coming up? */
+  get growing() { return growth.now.value < growth.until; }
+  /** Let everything that is still growing be fully grown. */
+  ripen() { growth.now.value = Math.max(growth.now.value, growth.until); this.dirty = true; }
+  private last = performance.now();
+  private stepped = 0;
   private frame() {
+    // Long pauses between frames do not make plants jump.
+    const now = performance.now(), gone = (now - this.last) / 1000, step = Math.min(0.05, gone);
+    this.last = now;
+    this.pass(Math.min(0.25, gone), now);
+    if (growth.now.value < growth.until) { growth.now.value += step; this.dirty = true; }
+    if (this.layer?.walkers.moving) { stroll.now += step; if (now - this.stepped > 30) { this.stepped = now; this.layer.walkers.step(); this.dirty = true; } }
     if (!this.dirty) return;
     this.dirty = false;
     const t = performance.now();
@@ -143,6 +249,8 @@ export class View {
     this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2), this.camera);
     return this.ray.ray;
   }
+  /** Straight into the screen. */
+  forward(): THREE.Vector3 { return this.camera.getWorldDirection(new THREE.Vector3()); }
   /** Where the pointer meets the horizontal plane at height y. */
   onPlane(clientX: number, clientY: number, y = 0): [number, number] | null {
     const r = this.rayAt(clientX, clientY), t = (y - r.origin.y) / r.direction.y;

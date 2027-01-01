@@ -15,4 +15,11 @@ export class History {
   }
   undo() { if (this.canUndo) this.at--; return this.doc; }
   redo() { if (this.canRedo) this.at++; return this.doc; }
+  /** Forget the older half of the steps back. The empty board at the start stays, so undoing everything still ends there. */
+  shorten(): boolean {
+    const gone = Math.min(this.steps.length >> 1, this.at - 1);
+    if (gone < 1) return false;
+    this.steps.splice(1, gone); this.at -= gone;
+    return true;
+  }
 }

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { addWall, removeWall, type Doc } from '../src/core/doc.ts';
+import { addOpening, addWall, removeOpening, removeWall, type Doc } from '../src/core/doc.ts';
 import { strokeToPath } from '../src/core/stroke.ts';
 import { World } from '../src/core/world.ts';
 import { WorldPool } from '../src/core/pool.ts';
@@ -67,4 +67,23 @@ it('clear, undo, and very long walls never hold the page for 16 ms', () => {
     console.log('long wall: slice', slice.toFixed(1), 'total', total.toFixed(1));
     expect(slice).toBeLessThan(16);
   }
+});
+
+it('with 200 wall sections, cutting and healing windows and doors takes under 16 ms', () => {
+  let base = village();
+  for (const w of base.walls) if (w.id % 3 === 0) base = addOpening(base, w.id, 1.5, w.id % 2 ? 'door' : 'window');
+  expect(base.openings.length).toBeGreaterThan(20);
+  const world = new World(), times: number[] = [];
+  world.setDoc(base);
+  for (const w of base.walls.filter((w) => w.id % 11 === 1)) for (const kind of ['door', 'window'] as const) {
+    const d = addOpening(base, w.id, 1.5, kind);
+    if (d === base) continue;
+    times.push(timeEdit(world, base, d), timeEdit(world, d, base));
+  }
+  for (const o of base.openings.slice(0, 8)) times.push(timeEdit(world, base, removeOpening(base, o.id)));
+  for (const w of base.walls.slice(0, 8)) times.push(timeEdit(world, base, removeWall(base, w.id)));
+  const p = strokeToPath(line(-20, 0, -12, 5), base)!;
+  times.push(timeEdit(world, base, addWall(base, p.pts, p.closed)));
+  console.log('slowest with openings (ms):', times.sort((a, b) => b - a).slice(0, 4).map((t) => t.toFixed(1)).join(', '));
+  expect(times[0]).toBeLessThan(16);
 });

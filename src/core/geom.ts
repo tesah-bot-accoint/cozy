@@ -97,7 +97,7 @@ interface Chain extends Ring { enter: number; exit: number; used: boolean }
  * side where (p - m)·n <= 0. Unlike clipHalfPlane this splits concave shapes properly
  * instead of leaving zero-width bridges along the cut.
  */
-export function cutRegion(rings: Ring[], mx: number, mz: number, nx: number, nz: number): Ring[] {
+export function cutRegion(rings: Ring[], mx: number, mz: number, nx: number, nz: number, tag = 1): Ring[] {
   const out: Ring[] = [], chains: Chain[] = [], d: number[] = [];
   for (const ring of rings) {
     const { p, t } = ring, n = t.length;
@@ -119,7 +119,7 @@ export function cutRegion(rings: Ring[], mx: number, mz: number, nx: number, nz:
       c!.p.push(p[2 * i], p[2 * i + 1]); c!.t.push(t[i]);
       if (d[j] > 0) {
         const u = d[i] / (d[i] - d[j]), x = p[2 * i] + (p[2 * j] - p[2 * i]) * u, z = p[2 * i + 1] + (p[2 * j + 1] - p[2 * i + 1]) * u;
-        c!.p.push(x, z); c!.t.push(1); c!.exit = z * nx - x * nz;
+        c!.p.push(x, z); c!.t.push(tag); c!.exit = z * nx - x * nz;
       }
     }
   }

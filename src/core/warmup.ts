@@ -1,4 +1,4 @@
-import { addWall, emptyDoc, type Doc, type Pt } from './doc.ts';
+import { addOpening, addWall, emptyDoc, type Doc, type Pt } from './doc.ts';
 import { strokeToPath } from './stroke.ts';
 import { World } from './world.ts';
 
@@ -15,6 +15,10 @@ export function* warmUp(): Generator<void> {
   for (const x of [-6, 0]) for (const z of [-5, 1]) {
     for (const s of [line(x, z, x + 4, z), line(x + 4, z, x + 4, z + 3.5), line(x + 4, z + 3.5, x, z + 3.5), line(x, z + 3.5, x, z)]) base = add(base, s);
     world.begin(base);
+    while (!world.run(4)) yield;
+  }
+  for (let i = 0; i < 12; i++) for (const d of [addOpening(base, 1 + i, 2, i % 2 ? 'door' : 'window'), base]) {
+    world.begin(d);
     while (!world.run(4)) yield;
   }
   for (let i = 0; i < 36; i++) {

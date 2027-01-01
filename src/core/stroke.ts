@@ -4,9 +4,12 @@ import type { Doc, Pt } from './doc.ts';
 import { distSeg2, nearestOnPath, pathLength, rdp } from './geom.ts';
 import { WORLD_RADIUS } from './constants.ts';
 
-export const SNAP = 0.6;
+/** Two ends this close join. More than what the search for rooms takes for shut (0.64), so no roof stands on a wall with a slit. */
+export const SNAP = 0.66;
 const STEP = 0.12;
 const MIN_LENGTH = 0.4;
+/** Curves may be this far off: too little to see, and fewer points make every edit faster. */
+const FINE = 0.015;
 
 function resample(p: Pt[], step: number): Pt[] {
   const out: Pt[] = [p[0]];
@@ -60,7 +63,7 @@ function tidyRun(run: Pt[]): Pt[] {
   const a = run[0], b = run[run.length - 1];
   const tol = 0.1 + 0.012 * Math.min(10, pathLength(run));
   if (run.every((q) => distSeg2(q[0], q[1], a[0], a[1], b[0], b[1]) < tol * tol)) return [a, b];
-  return rdp(smooth(run, false), 0.01);
+  return rdp(smooth(run, false), FINE);
 }
 
 /**
@@ -127,7 +130,8 @@ function findLoop(p: Pt[]): Pt[] | null {
   return loop;
 }
 
-const round = (v: number) => Math.round(v * 1000) / 1000;
+/** To the millimetre. The + 0 turns minus zero, which a save cannot keep, into zero. */
+const round = (v: number) => Math.round(v * 1000) / 1000 + 0;
 
 export function strokeToPath(raw: readonly Pt[], doc: Doc): { pts: Pt[]; closed: boolean } | null {
   let p: Pt[] = [];
@@ -145,7 +149,7 @@ export function strokeToPath(raw: readonly Pt[], doc: Doc): { pts: Pt[]; closed:
     const c = corners(loop, true);
     if (!c.length) {
       const s = smooth(loop, true);
-      out = rdp([...s, s[0]], 0.01); out.pop();
+      out = rdp([...s, s[0]], FINE); out.pop();
     } else {
       out = [];
       for (let i = 0; i < c.length; i++) {
@@ -168,7 +172,9 @@ export function strokeToPath(raw: readonly Pt[], doc: Doc): { pts: Pt[]; closed:
     const r: Pt = [round(q[0]), round(q[1])], l = pts[pts.length - 1];
     if (!l || Math.hypot(r[0] - l[0], r[1] - l[1]) > 0.04) pts.push(r);
   }
-  const closed = !!loop && pts.length >= 3;
+  // The end of a loop may have come to lie on its beginning.
+  if (loop) while (pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) <= 0.04) pts.pop();
+  const closed = !!loop && pts.length >= 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) > 0.04;
   if (pts.length < 2 || pathLength(pts, closed) < MIN_LENGTH) return null;
   return { pts, closed };
 }

@@ -23,15 +23,20 @@ float n3(vec3 p) {
 float grain = n3(vAt * 9.) * .6 + n3(vAt * 31.) * .4;
 diffuseColor.rgb *= .84 + .3 * grain;
 float wob = (n3(vAt * 6.) - .5) * .03;
-float edge = min(min(vFace.x, vFace.z - vFace.x), min(vFace.y, vFace.w - vFace.y)) + wob;
-diffuseColor.rgb *= mix(.5, 1., smoothstep(-.002, .035, edge));`)
+// From afar or at a flat angle a joint is thinner than a pixel. Spread it out then, or it breaks up into dots.
+vec2 px = min(fwidth(vFace.xy), vec2(.3));
+float side = min(vFace.x, vFace.z - vFace.x), level = min(vFace.y, vFace.w - vFace.y);
+float seam = (1. - smoothstep(-.002, .035 + px.x, side + wob)) / (1. + px.x * 12.), bed = (1. - smoothstep(-.002, .035 + px.y, level + wob)) / (1. + px.y * 12.);
+diffuseColor.rgb *= 1. - .5 * max(seam, bed);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 if (abs(vN.y) < .5) {
   float R = .085;
   float a = smoothstep(R, 0., vFace.x) - smoothstep(R, 0., vFace.z - vFace.x);
   float b = smoothstep(R, 0., vFace.y) - smoothstep(R, 0., vFace.w - vFace.y);
   vec3 N = normalize(vN), T = vec3(-N.z, 0., N.x);
-  vec3 bump = N + T * dFdxSign(a) + vec3(0., -b * .75, 0.) + (vec3(n3(vAt * 13.), n3(vAt * 13. + 7.), n3(vAt * 13. + 19.)) - .5) * .35;
+  // Lean edges over a pixel at least, and leave out what is finer than one.
+  float fine = 1. - smoothstep(.02, .12, max(fwidth(vAt.x), max(fwidth(vAt.y), fwidth(vAt.z))));
+  vec3 bump = N + T * dFdxSign(a) + vec3(0., -b * .75, 0.) + (vec3(n3(vAt * 13.), n3(vAt * 13. + 7.), n3(vAt * 13. + 19.)) - .5) * .24 * fine;
   normal = normalize((viewMatrix * vec4(bump, 0.)).xyz);
 }`)
       // u grows counter-clockwise around the stone, which is the direction (-n.z, 0, n.x).
