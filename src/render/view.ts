@@ -55,6 +55,8 @@ export class View {
   /** Is it dark, with lamps and windows lit, or soon going to be? */
   get evening() { return dark(this.goal ?? this.clock); }
   set evening(on: boolean) { if (on === this.evening) return; const to = on ? NIGHTFALL : MORNING; if (stroll.still) this.time = to; else { this.goal = to; this.onClock(); } }
+  /** While someone has hold of the sun, it stays where they have it. */
+  grabbed = false;
   get hurrying() { return this.goal !== null; }
   /** Stay at this moment, also on the way to the evening. */
   rest() { if (this.goal !== null) this.time = this.clock; }
@@ -72,6 +74,7 @@ export class View {
   }
   private told = 0;
   private pass(seconds: number, now: number) {
+    if (this.grabbed) return;
     if (this.goal !== null) {
       // Evening and day come in a few seconds, always forwards, like the real ones.
       const left = (((this.goal - this.clock) % 1) + 1) % 1, by = Math.max(0.0015, left * 2.2 * seconds, 0.12 * seconds);

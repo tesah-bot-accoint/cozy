@@ -30,12 +30,12 @@ const SUNSET: [number, Look][] = [
   [0, DAY],
   [0.32, look('#f3d2ae', '#a8a6d2', '#ffc27d', 3.5, '#ecd2d6', 1.9)],
   [0.55, look('#f2a06f', '#8a7bb4', '#ff9450', 3.6, '#ecbcb8', 2.1)],
-  [DOWN, look('#c56f8b', '#54508e', '#ff6a4a', 0, '#c39ac8', 1.6)],
+  [DOWN, look('#c56f8b', '#54508e', '#ff6a4a', 0, '#c39ac8', 1.85)],
   [1, NIGHT],
 ];
 const SUNRISE: [number, Look][] = [
   [0, NIGHT],
-  [UP, look('#8f6f9f', '#3f4480', '#ff8f7a', 0, '#c9a6cf', 1.45)],
+  [UP, look('#8f6f9f', '#3f4480', '#ff8f7a', 0, '#c9a6cf', 1.75)],
   [0.45, look('#f0a9a8', '#7f86c0', '#ffa888', 3, '#ecc4cc', 1.95)],
   [0.7, look('#f7d3a8', '#9fa9d8', '#ffcb85', 3.5, '#eed8d8', 1.85)],
   [1, DAY],

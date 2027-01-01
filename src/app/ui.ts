@@ -59,7 +59,8 @@ export function buildUi(editor: Editor, storage: Storage) {
   time.type = 'range'; time.id = 'time'; time.min = '0'; time.max = '999'; time.step = '1'; time.title = 'Time of day: slide to sunrise, day, sunset or night'; time.setAttribute('aria-label', 'Time of day');
   time.addEventListener('input', () => { editor.view.time = +time.value / 1000; });
   // After a drag the shortcuts work again. Those who came with the keyboard stay on the slider.
-  time.addEventListener('pointerup', () => time.blur());
+  time.addEventListener('pointerdown', () => { editor.view.rest(); editor.view.grabbed = true; });
+  for (const end of ['pointerup', 'pointercancel', 'blur']) addEventListener(end, () => { if (editor.view.grabbed) { editor.view.grabbed = false; time.blur(); } });
   time.addEventListener('keydown', (e) => {
     const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
     if (way) { e.preventDefault(); editor.view.time = Math.max(0, Math.min(999, +time.value + 10 * way)) / 1000; }

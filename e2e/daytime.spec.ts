@@ -93,6 +93,18 @@ test('the clock can be held while Evening hurries', async ({ page }) => {
   }
 });
 
+// Problems found in the thirty-ninth review.
+test('the sun stays under a finger that holds it, and goes on when let go', async ({ page }) => {
+  await open(page, '', true);
+  for (const hurry of [true, false]) {
+    await page.evaluate((h) => { const { view, editor } = window.cozy; view.time = 0.5; editor.runClock(!h); }, hurry);
+    const r = (await page.locator('#time').boundingBox())!; await page.mouse.move(r.x + 12 + (r.width - 24) * 0.5, r.y + r.height / 2);
+    if (hurry) await page.evaluate(() => window.cozy.editor.setEvening());
+    await page.mouse.down(); const t = await time(page); await page.waitForTimeout(2500); expect(await time(page)).toBe(t); expect(t).toBeLessThan(0.7); await page.mouse.up();
+  }
+  const t = await time(page); await expect.poll(() => time(page), { timeout: 20000 }).toBeGreaterThan(t);
+});
+
 for (const [width, height] of [[1000, 700], [740, 360], [667, 375], [568, 320], [844, 390], [390, 844], [360, 640], [320, 568], [768, 1024], [1280, 720]]) {
   test(`the clock is clear of everything at ${width} by ${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height }); await open(page); await page.screenshot({ path: `test-results/clock-${width}.png` });
