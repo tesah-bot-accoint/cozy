@@ -30,6 +30,7 @@ export function merge(base: Doc, mine: Doc, theirs: Doc): Doc {
     if (!was) doc = addThing(doc, t.kind, t.x, t.z);
     else if (was !== t) doc = { ...doc, things: doc.things.map((q) => (q.id === t.id ? t : q)) };
   }
+  if (mine.place?.join() !== base.place?.join()) doc = { ...doc, place: mine.place };
   const same = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((q, i) => q === b[i]);
-  return same(doc.walls, theirs.walls) && same(doc.openings, theirs.openings) && same(doc.lanes, theirs.lanes) && same(doc.things, theirs.things) ? theirs : doc;
+  return same(doc.walls, theirs.walls) && same(doc.openings, theirs.openings) && same(doc.lanes, theirs.lanes) && same(doc.things, theirs.things) && doc.place?.join() === theirs.place?.join() ? theirs : doc;
 }

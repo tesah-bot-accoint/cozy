@@ -17,6 +17,7 @@ npm run dev        # then open the address it prints
 - **Animal** and **Person**: click to add one, and they go for strolls nearby. Press Animal again for another kind.
 - **Lift roofs**: takes the roofs off so you can see and build inside. Press it again to put them back.
 - **Time of day**: a day lasts ten minutes, with a sunrise and a sunset, and goes by on its own. Slide the sun to any time, and press the button beside it to hold it there. **Evening** hurries on to the night, or to the next day.
+- **Map**: the village stands in a land of meadows, forests, mountains, snow, desert and jungle, which you see all around it. Click anywhere on the map, or choose a region, to move the village there.
 - Right-drag turns the board, the wheel zooms, Ctrl+Z undoes.
 - The browser remembers the scene. Save and Open keep it in a file. `?seed=5` grows another meadow.
 

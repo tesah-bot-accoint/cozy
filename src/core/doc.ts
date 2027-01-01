@@ -19,6 +19,8 @@ export interface Doc {
   readonly openings: readonly OpeningRef[];
   readonly lanes: readonly Lane[];
   readonly things: readonly Thing[];
+  /** Where in the land the village stands. Left out: where every village begins. */
+  readonly place?: Pt;
 }
 
 export const emptyDoc = (seed: number): Doc => ({ seed, nextId: 1, walls: [], openings: [], lanes: [], things: [] });

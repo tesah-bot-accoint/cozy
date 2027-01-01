@@ -16,6 +16,7 @@ Read this first, then continue from the first feature that is not DONE.
 | 10 | Animals (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
 | 11 | People (asked for) | DONE (review 37 found nothing in normal play) | 6 | the same as 10 |
 | 12 | Sunrise and sunset (asked for) | review 40's findings fixed, in review 41 | 5 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
+| 13 | Landscapes and map (asked for) | built, running every test | 1 | `tests/land.test.ts`, `e2e/land.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -343,6 +344,13 @@ Looked at other games first: days of 14 to 30 minutes, sunsets from under a minu
 Review 38 found three faults, all in the controls, now tested in `e2e/daytime.spec.ts`: the slider lost the keyboard after every key, it fell back by one on a third of its values, and the hold button did not stop the clock while Evening hurried. Light, shadows, lamps, saves and undo held up, and a day measured 600 seconds.
 Review 39 played a whole day and found one small fault: taking hold of the sun while Evening hurried did not stop it. Now the sun stays where it is held. Late dusk was also a little darker than night; it is brighter now.
 Review 40 found that this fix had let any button or finger take and release the sun: a right-click left the clock stuck, because its menu swallows the release, and a second finger let go for the first. Only the press that took hold counts now, and the slider has no menu. Checked with real mouse events as well. The hold button also says what it does during a hurry.
+
+### 13. Landscapes and map
+
+Asked for: the background filled in by itself, landscapes like in real life, different in each region, and a map of it all.
+Round 1: one made-up land (`src/core/land.ts`), what is seen of it from the village (`src/core/scenery.ts`, `src/render/land.ts`) and the map (`src/app/map.ts`). Found by the tests: beaches far from any water; every click on the map went to the south-east, because the map was measured after it had closed. Both fixed.
+
+Choices: the land is invented, and the same for every seed, but follows real rules (cold north and heights, rain from the west, dry behind the mountains). The map and the view are the same land. One village at a time, which moves with all that is in it; moving can be undone and is saved. Old scenes stand in the meadows, where new ones start. Land near the board stays low, and trees draw back in front of it, so that nothing hides the village. What the Tree button plants is the same everywhere, for now.
 
 ## Choices made
 - A day lasts ten minutes: sunrise 1.5, day 5, sunset 1.5, night 2. It begins three minutes before sunset, goes by on its own, and can be held. By day and at night the light stands still, which is steady to build by and costs nothing to draw.

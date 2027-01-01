@@ -4,6 +4,7 @@ import { GRID_HALF, HALF, TILE, WORLD_RADIUS } from './constants.ts';
 import type { Doc, Wall } from './doc.ts';
 import { distSeg2, len } from './geom.ts';
 import { Cursor, pointAt, wallLength, type Opening } from './openings.ts';
+import { REGIONS, type RegionKind } from './land.ts';
 import { hash } from './rng.ts';
 import { NT, SEAL, type SegLike } from './rooms.ts';
 
@@ -41,16 +42,17 @@ function sow(seed: number, salt: number, per: number, r: number, chance: (x: num
   return { r, start, x: new Float32Array(x), z: new Float32Array(z), size: new Float32Array(size), tone: new Float32Array(tone) };
 }
 
-const meadows = new Map<number, Meadow>();
-export function meadow(seed: number): Meadow {
-  let m = meadows.get(seed);
+const meadows = new Map<string, Meadow>();
+export function meadow(seed: number, region: RegionKind = 'meadow'): Meadow {
+  const key = `${seed} ${region}`, { grass, flowers } = REGIONS[region];
+  let m = meadows.get(key);
   if (m) return m;
   m = {
-    grass: sow(seed, 100, 16, GRASS_R, (x, z) => 0.16 + 1.1 * patch(seed ^ 0x51, x, z, 4.5) ** 1.5),
-    flowers: sow(seed, 200, 5, FLOWER_R, (x, z) => 1.5 * Math.max(0, patch(seed ^ 0xa7, x, z, 3.2) - 0.45)),
+    grass: sow(seed, 100, 16, GRASS_R, (x, z) => grass * (0.16 + 1.1 * patch(seed ^ 0x51, x, z, 4.5) ** 1.5)),
+    flowers: sow(seed, 200, 5, FLOWER_R, (x, z) => flowers * 1.5 * Math.max(0, patch(seed ^ 0xa7, x, z, 3.2) - 0.45)),
   };
   if (meadows.size > 3) meadows.delete(meadows.keys().next().value!);
-  meadows.set(seed, m);
+  meadows.set(key, m);
   return m;
 }
 

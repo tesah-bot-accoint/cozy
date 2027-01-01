@@ -10,6 +10,7 @@ import { warmUp } from '../core/warmup.ts';
 import { COURSE_Y, HALF, WALL_HEIGHT, WORLD_RADIUS } from '../core/constants.ts';
 import type { View } from '../render/view.ts';
 import { join, trace, type Sample } from './sketch.ts';
+import { placeOf, REGIONS, regionOf, settle, spotIn, type RegionKind } from '../core/land.ts';
 import { History } from './history.ts';
 
 export type Tool = 'build' | 'move' | 'erase' | LaneKind | ThingKind;
@@ -126,6 +127,15 @@ export class Editor {
   liftRoofs(off = !this.view.lifted) { this.cancel(); this.view.lifted = off; this.onChange(); }
   /** Hurry on to the evening or to the next day. Not an edit either. */
   setEvening(on = !this.view.evening) { this.view.evening = on; this.onChange(); }
+  showMap = () => {};
+  openMap() { this.cancel(); this.showMap(); }
+  /** Move the village to another place in the land, with all there is in it. */
+  goTo(to: Pt | RegionKind) {
+    const place = typeof to === 'string' ? spotIn(to) : settle(...to), [x, z] = placeOf(this.doc), there = REGIONS[regionOf({ ...this.doc, place })].where;
+    // Choosing the region where it stands already changes nothing.
+    if (typeof to === 'string' ? regionOf(this.doc) === to : x === place[0] && z === place[1]) { this.onNote(`Your village is ${there} already.`); return; }
+    this.commit({ ...this.doc, place }); this.onNote(`Your village is now ${there}.`);
+  }
   /** Let time go by, or hold it. */
   runClock(on = !this.view.running && !this.view.hurrying) { this.view.running = on; if (!on) this.view.rest(); this.view.onClock(); }
   /** The animal to put down next; asked again while it is in hand, another one. */
@@ -316,6 +326,8 @@ export class Editor {
   }
 
   private key(e: KeyboardEvent) {
+    // The map has the keyboard to itself.
+    if (document.querySelector('dialog[open]')) return;
     // Keyboards without Latin letters: go by where the key is.
     const k = /^[^\0-\x7f]$/.test(e.key) && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
     if (e.ctrlKey || e.metaKey) {
@@ -338,6 +350,7 @@ export class Editor {
     if (k === 'h') this.setTool('person');
     if (k === 'v' && !e.repeat) this.setEvening();
     if (k === 'r' && !e.repeat) this.liftRoofs();
+    if (k === 'g' && !e.repeat) { e.preventDefault(); this.openMap(); }
     if (k === 'c' && !e.repeat) this.runClock();
   }
 }

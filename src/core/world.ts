@@ -14,6 +14,7 @@ import { openOpenings, type Opening } from './openings.ts';
 import { LaneMap, onLane, pave, pieces, type Paving, type PavingPiece } from './lanes.ts';
 import { SPREAD, standing, stature, THINGS, type Stature } from './things.ts';
 import { homeward, plan, ROAM, type Route } from './walkers.ts';
+import { regionOf } from './land.ts';
 import { climb, growGround, IVY_REACH, LEAF, meadow, roots, type Ground, type Meadow, type Plant, type Root } from './plants.ts';
 import { NT, Rooms } from './rooms.ts';
 import { Roofs, type Roof } from './roof.ts';
@@ -141,9 +142,9 @@ export class World {
   begin(doc: Doc) {
     this.job = null;
     const segsChanged: Seg[] = [], seedsIn: Seed[] = [], seedsOut: Seed[] = [], todo = this.todo;
-    if (doc.seed !== this.doc.seed) {
-      for (const w of [...this.walls.values()]) this.replaceWall(w, null, segsChanged, seedsIn, seedsOut);
-      this.meadow = meadow(doc.seed); this.news.meadow = true;
+    if (doc.seed !== this.doc.seed) for (const w of [...this.walls.values()]) this.replaceWall(w, null, segsChanged, seedsIn, seedsOut);
+    if (doc.seed !== this.doc.seed || regionOf(doc) !== regionOf(this.doc)) {
+      this.meadow = meadow(doc.seed, regionOf(doc)); this.news.meadow = true;
       for (const k of ['grass', 'flowers'] as const) this.up[k] = new Uint8Array(this.meadow[k].x.length).fill(1);
       for (let t = 0; t < NT * NT; t++) todo.plants.add(t);
       for (const t of this.laneMap.used()) todo.lanes.add(t);

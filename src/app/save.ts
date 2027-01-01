@@ -1,6 +1,7 @@
 // A save holds every step since the empty board, each as what changed from the one before.
 import { WORLD_RADIUS } from '../core/constants.ts';
 import { emptyDoc, type Doc, type Lane, type OpeningRef, type Pt, type Thing, type Wall } from '../core/doc.ts';
+import { firm } from '../core/land.ts';
 import { THINGS } from '../core/things.ts';
 import { len } from '../core/geom.ts';
 import { History } from './history.ts';
@@ -8,7 +9,7 @@ import { History } from './history.ts';
 const APP = 'hearthdoodle', VERSION = 1;
 
 interface Change<T> { /** Places in the old list to take out. */ drop?: number[]; /** Then: places to fill anew. */ set?: [number, T][]; /** Then: new ones at the end. */ add?: T[] }
-interface Step extends Change<Wall> { next: number; openings?: Change<OpeningRef>; lanes?: Change<Lane>; things?: Change<Thing> }
+interface Step extends Change<Wall> { next: number; openings?: Change<OpeningRef>; lanes?: Change<Lane>; things?: Change<Thing>; /** The village moved here, or back to where it began. */ place?: Pt | null }
 
 function diff<T extends { id: number }>(a: readonly T[], b: readonly T[]): Change<T> {
   const stay = new Set(b.map((q) => q.id)), out: Change<T> = {}, drop: number[] = [], set: [number, T][] = [];
@@ -31,6 +32,7 @@ function stepText(before: Doc, doc: Doc): string {
     if (Object.keys(l).length) step.lanes = l;
     const h = diff(before.things, doc.things);
     if (Object.keys(h).length) step.things = h;
+    if (doc.place?.join() !== before.place?.join()) step.place = doc.place ?? null;
     texts.set(doc, (t = { before, text: JSON.stringify(step) }));
   }
   return t!.text;
@@ -90,7 +92,10 @@ export function unpack(text: string): History | null {
       need(openings.every((o) => ids.has(o.wall) && o.id < q.next) && walls.every((w) => w.id < q.next));
       need(new Set(lanes.map((l) => l.id)).size === lanes.length && lanes.every((l) => l.id < q.next));
       need(new Set(things.map((t) => t.id)).size === things.length && things.every((t) => t.id < q.next));
-      h.steps.push({ ...d, nextId: q.next, walls, openings, lanes, things });
+      const next: Doc = { ...d, nextId: q.next, walls, openings, lanes, things };
+      if (q.place === null) h.steps.push({ ...next, place: undefined });
+      else if (q.place === undefined) h.steps.push(next);
+      else { const p = q.place; need(Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && firm(p[0], p[1])); h.steps.push({ ...next, place: [p[0], p[1]] }); }
     }
     h.at = s.at;
     return h;

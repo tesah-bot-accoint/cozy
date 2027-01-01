@@ -7,6 +7,8 @@ import { WORLD_RADIUS } from '../core/constants.ts';
 import { stoneMaterial } from './materials.ts';
 import { dark, DAY_SECONDS, glow, lightAt, MORNING, NIGHTFALL, part, START } from '../core/daytime.ts';
 import { setGlow } from './evening.ts';
+import { Landscape } from './land.ts';
+import { placeOf, regionOf } from '../core/land.ts';
 import { Sky } from './sky.ts';
 import { LaneLayer } from './lanes.ts';
 import { OpeningLayer } from './openings.ts';
@@ -34,7 +36,7 @@ class Layer {
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(34, 1, 0.5, 260);
+  readonly camera = new THREE.PerspectiveCamera(34, 1, 0.5, 800);
   readonly controls: OrbitControls;
   private layers = new WeakMap<World, Layer>();
   private layer: Layer | null = null;
@@ -105,7 +107,7 @@ export class View {
     growth.instant = stroll.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.running = !stroll.still;
     this.scene.background = new THREE.Color();
-    this.scene.fog = new THREE.Fog('#d8cfe0', 60, 170);
+    this.scene.fog = new THREE.Fog('#d8cfe0', 110, 480);
     this.scene.add(this.backdrop.mesh);
     this.scene.add(this.sky);
     this.sun.castShadow = true;
@@ -124,7 +126,7 @@ export class View {
     this.controls.addEventListener('change', () => {
       const t = this.controls.target, r = Math.hypot(t.x, t.z);
       if (r > WORLD_RADIUS) { t.x *= WORLD_RADIUS / r; t.z *= WORLD_RADIUS / r; }
-      this.fitSun(); this.dirty = true;
+      this.land.look(this.camera.position.distanceTo(t)); this.fitSun(); this.dirty = true;
     });
     this.controls.update();
     this.shine();
@@ -137,14 +139,16 @@ export class View {
     requestAnimationFrame(tick);
   }
 
+  private felt = new THREE.MeshStandardMaterial({ color: '#7fa07c', roughness: 1 });
+  readonly land = new Landscape(this.felt);
   /** A round wooden board covered in felt: the scene is a toy on a table. */
   private addBoard() {
     const R = WORLD_RADIUS + 1.6;
-    const felt = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.5, 128), new THREE.MeshStandardMaterial({ color: '#7fa07c', roughness: 1 }));
+    const felt = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.5, 128), this.felt);
     felt.position.y = -0.25; felt.receiveShadow = true;
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.8, R + 0.2, 1.6, 128), new THREE.MeshStandardMaterial({ color: '#9b7269', roughness: 0.8 }));
     rim.position.y = -0.92; rim.receiveShadow = true;
-    this.scene.add(felt, rim);
+    this.scene.add(felt, rim, this.land.group);
   }
 
   private fitSun() {
@@ -174,6 +178,7 @@ export class View {
       this.scene.add(layer.group); this.layer = layer;
     }
     layer.attic.visible = !this.off;
+    this.land.show(placeOf(world.doc), regionOf(world.doc));
     const news = world.takeNews();
     for (const t of news.tiles) this.stoneTile(layer, t, world.meshes.get(t));
     if (news.roofs) layer.roofs.show(world.roofs());

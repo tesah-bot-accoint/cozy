@@ -1,3 +1,5 @@
+import { placeOf, regionOf } from '../core/land.ts';
+import { LandMap } from './map.ts';
 import { part } from '../core/daytime.ts';
 import { ANIMALS } from '../core/things.ts';
 import type { Editor, Tool } from './editor.ts';
@@ -43,6 +45,9 @@ export function buildUi(editor: Editor, storage: Storage) {
   tool.person = button(extras, 'tool-person', 'Person', 'Person (H)', () => editor.setTool('person'));
   const lift = button(actions, 'lift', 'Lift roofs', 'Take the roofs off to build inside, or put them back (R)', () => editor.liftRoofs());
   const evening = button(actions, 'evening', 'Evening', 'Hurry on to the evening, or to the next day (V)', () => editor.setEvening());
+  const map = new LandMap((to) => editor.goTo(to));
+  editor.showMap = () => map.show(placeOf(editor.doc), regionOf(editor.doc));
+  button(actions, 'map-open', 'Map', 'Map of the land: move your village (G)', () => editor.openMap());
   const undo = button(actions, 'undo', 'Undo', 'Undo (Ctrl+Z)', () => editor.undo());
   const redo = button(actions, 'redo', 'Redo', 'Redo (Ctrl+Shift+Z)', () => editor.redo());
   const clear = button(actions, 'clear', 'Clear', 'Take everything down (you can undo this)', () => editor.clear());

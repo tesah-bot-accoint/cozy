@@ -55,9 +55,9 @@ function plantMaterial(head: string, place: string, tint: string): THREE.MeshSta
   // three.js would otherwise take all plants for the same shader, since this function reads the same.
   m.customProgramCacheKey = () => head + place + tint;
   m.onBeforeCompile = (s) => {
-    s.uniforms.uNow = growth.now;
+    s.uniforms.uNow = growth.now; s.uniforms.uBlade = blade;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uNow; attribute float born; ${head} varying vec3 vUp;`)
+      .replace('#include <common>', `#include <common>\nuniform float uNow; uniform vec3 uBlade; attribute float born; ${head} varying vec3 vUp;`)
       .replace('#include <begin_vertex>', `vec3 transformed = position; float grown = clamp((uNow - born) / ${GROW.toFixed(2)}, 0., 1.);
 grown = 1. - pow(1. - grown, 3.); vec3 up = vec3(0., 1., 0.); ${place} vUp = normalize((viewMatrix * vec4(up, 0.)).xyz); ${tint}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vUp;').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(vUp);');
@@ -65,7 +65,10 @@ grown = 1. - pow(1. - grown, 3.); vec3 up = vec3(0., 1., 0.); ${place} vUp = nor
   return m;
 }
 const TURN = 'float ca = cos(spot.z), sa = sin(spot.z); transformed.xz = mat2(ca, sa, -sa, ca) * transformed.xz;';
-const grassMat = plantMaterial('attribute vec4 spot; attribute float tone;', `${TURN} transformed *= grown * spot.w; transformed.xz += spot.xy;`, 'vColor.rgb *= mix(vec3(.82, .95, .95), vec3(1.12, 1.05, .85), tone);');
+/** Grass is paler or greener from region to region. */
+const blade = { value: new THREE.Color('#ffffff') };
+export const tintGrass = (c: string) => blade.value.set(c);
+const grassMat = plantMaterial('attribute vec4 spot; attribute float tone;', `${TURN} transformed *= grown * spot.w; transformed.xz += spot.xy;`, 'vColor.rgb *= mix(vec3(.82, .95, .95), vec3(1.12, 1.05, .85), tone) * uBlade;');
 const PETALS = ['#f6e7d8', '#e98a7b', '#f2bd5c', '#a48fd8', '#e7a3c4'].map((c) => `vec3(${rgb(c).map((v) => v.toFixed(3))})`);
 const flowerMat = plantMaterial('attribute vec4 spot; attribute float tone;', `${TURN} transformed *= grown * spot.w; transformed.xz += spot.xy;`,
   `vec3 petal = tone < .3 ? ${PETALS[0]} : tone < .5 ? ${PETALS[1]} : tone < .7 ? ${PETALS[2]} : tone < .86 ? ${PETALS[3]} : ${PETALS[4]};
