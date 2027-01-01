@@ -77,6 +77,8 @@ function touch(o: Wall, end: number, by: Wall): Touch | null {
   const step = end ? -1 : 1, n = by.pts.length;
   const lean = (): Touch | null => {
     if (q.d > LEAN) return null;
+    // An end inside the other wall, or on its face, stands against it however flat the angle.
+    if (q.d <= HALF + 0.06) return { s: q.s, x: q.x, z: q.z, tail: 0, ux: 0, uz: 0 };
     // Two walls side by side also come this close, but do not point at each other.
     const b = o.pts[end + step], l = len(p[0] - b[0], p[1] - b[1]), tip = !by.closed && (q.s < 1e-6 || q.s > pathLength(by.pts) - 1e-6);
     let at = ((q.x - p[0]) * (p[0] - b[0]) + (q.z - p[1]) * (p[1] - b[1])) / (l * q.d);
