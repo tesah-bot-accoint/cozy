@@ -68,7 +68,13 @@ export function buildUi(editor: Editor, storage: Storage) {
   let holder: number | null = null;
   const letGo = () => { if (holder !== null) { holder = null; editor.view.grabbed = false; time.blur(); } };
   time.addEventListener('contextmenu', (e) => e.preventDefault());
-  time.addEventListener('pointerdown', (e) => { if (e.button === 0 && holder === null) { holder = e.pointerId; editor.view.rest(); editor.view.grabbed = true; } });
+  const take = (id: number) => { if (holder === null) { holder = id; editor.view.rest(); editor.view.grabbed = true; } };
+  time.addEventListener('pointerdown', (e) => { if (e.button === 0) take(e.pointerId); });
+  // With another mouse button down already, the left one is only heard of in the older mouse events.
+  let mouse = 1;
+  time.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') mouse = e.pointerId; });
+  time.addEventListener('mousedown', (e) => { if (e.button === 0) take(mouse); });
+  addEventListener('mouseup', (e) => { if (e.button === 0 && holder === mouse) letGo(); }, true);
   for (const end of ['pointerup', 'pointercancel'] as const) addEventListener(end, (e) => { if (e.pointerId === holder) letGo(); }, true);
   addEventListener('pointermove', (e) => { if (e.pointerId === holder && !e.buttons) letGo(); }, true);
   addEventListener('blur', letGo);

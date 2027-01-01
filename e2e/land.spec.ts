@@ -28,6 +28,13 @@ test('every region has a button, which works by keyboard too', async ({ page }) 
   await page.locator('#map [data-region="snow"]').click(); await expect(page.locator('#map')).toBeHidden();
   expect(await page.evaluate(() => window.cozy.editor.history.steps.length)).toBe(2);
 });
+test('after a move the new country is in sight, also for someone who looked straight down', async ({ page }) => {
+  await open(page); await look(page, [0, 40, 0.01], [0, 0, 0]); await openMap(page); await page.click('#map [data-region="mountains"]');
+  const top = () => page.evaluate(() => { const v = window.cozy.view; return v.rayAt(innerWidth / 2, 2).direction.y; });
+  expect(await top()).toBeGreaterThan(0.03); await settle(page); await page.screenshot({ path: 'test-results/land-arrive.png' });
+  await look(page, [14, 5, 28], [0, 2, 0]); const c = await page.evaluate(() => window.cozy.view.camera.position.toArray()); await openMap(page); await page.click('#map [data-region="desert"]');
+  expect(await page.evaluate(() => window.cozy.view.camera.position.toArray())).toEqual(c);
+});
 test('a click in the sea goes to the nearest shore', async ({ page }) => {
   await open(page); await openMap(page); await clickMap(page, 1190, -790); const p = (await place(page))!; expect(p).not.toBeNull(); expect(p[0]).toBeGreaterThan(200); expect(p[1]).toBeLessThan(0);
 });

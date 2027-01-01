@@ -15,7 +15,7 @@ Read this first, then continue from the first feature that is not DONE.
 | 9 | More vegetation: trees, bushes, flower beds (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/greens.test.ts`, `tests/things.test.ts`, `e2e/greens.spec.ts` |
 | 10 | Animals (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
 | 11 | People (asked for) | DONE (review 37 found nothing in normal play) | 6 | the same as 10 |
-| 12 | Sunrise and sunset (asked for) | review 40's findings fixed, in review 41 | 5 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
+| 12 | Sunrise and sunset (asked for) | review 41's small finding fixed, in review 42 with 13 | 6 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
 | 13 | Landscapes and map (asked for) | built, running every test | 1 | `tests/land.test.ts`, `e2e/land.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
@@ -344,6 +344,7 @@ Looked at other games first: days of 14 to 30 minutes, sunsets from under a minu
 Review 38 found three faults, all in the controls, now tested in `e2e/daytime.spec.ts`: the slider lost the keyboard after every key, it fell back by one on a third of its values, and the hold button did not stop the clock while Evening hurried. Light, shadows, lamps, saves and undo held up, and a day measured 600 seconds.
 Review 39 played a whole day and found one small fault: taking hold of the sun while Evening hurried did not stop it. Now the sun stays where it is held. Late dusk was also a little darker than night; it is brighter now.
 Review 40 found that this fix had let any button or finger take and release the sun: a right-click left the clock stuck, because its menu swallows the release, and a second finger let go for the first. Only the press that took hold counts now, and the slider has no menu. Checked with real mouse events as well. The hold button also says what it does during a hurry.
+Review 41 found one small fault: with the right button down first, the left one did not hold the sun. Fixed and tested.
 
 ### 13. Landscapes and map
 

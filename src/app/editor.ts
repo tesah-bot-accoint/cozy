@@ -134,7 +134,7 @@ export class Editor {
     const place = typeof to === 'string' ? spotIn(to) : settle(...to), [x, z] = placeOf(this.doc), there = REGIONS[regionOf({ ...this.doc, place })].where;
     // Choosing the region where it stands already changes nothing.
     if (typeof to === 'string' ? regionOf(this.doc) === to : x === place[0] && z === place[1]) { this.onNote(`Your village is ${there} already.`); return; }
-    this.commit({ ...this.doc, place }); this.onNote(`Your village is now ${there}.`);
+    this.commit({ ...this.doc, place }); this.view.lookOut(); this.onNote(`Your village is now ${there}.`);
   }
   /** Let time go by, or hold it. */
   runClock(on = !this.view.running && !this.view.hurrying) { this.view.running = on; if (!on) this.view.rest(); this.view.onClock(); }

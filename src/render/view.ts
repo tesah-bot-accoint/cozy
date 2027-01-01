@@ -141,14 +141,12 @@ export class View {
 
   private felt = new THREE.MeshStandardMaterial({ color: '#7fa07c', roughness: 1 });
   readonly land = new Landscape(this.felt);
-  /** A round wooden board covered in felt: the scene is a toy on a table. */
+  /** The round green the village stands on, with the land around it. */
   private addBoard() {
     const R = WORLD_RADIUS + 1.6;
     const felt = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.5, 128), this.felt);
     felt.position.y = -0.25; felt.receiveShadow = true;
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.8, R + 0.2, 1.6, 128), new THREE.MeshStandardMaterial({ color: '#9b7269', roughness: 0.8 }));
-    rim.position.y = -0.92; rim.receiveShadow = true;
-    this.scene.add(felt, rim, this.land.group);
+    this.scene.add(felt, this.land.group);
   }
 
   private fitSun() {
@@ -210,6 +208,13 @@ export class View {
   /** Where a thing is right now: animals and people may be out for a walk. */
   where(t: Thing): { x: number; z: number } { return this.layer?.walkers.where(t) ?? t; }
 
+  /** Look out over the land: someone who looks down steeply would hardly see where the village is now. */
+  lookOut() {
+    const t = this.controls.target, d = this.camera.position.clone().sub(t), far = d.length(), up = 0.24 * far;
+    if (d.y <= up) return;
+    const flat = Math.hypot(d.x, d.z) || 1, k = Math.sqrt(far * far - up * up) / flat;
+    this.camera.position.set(t.x + d.x * k, t.y + up, t.z + (Math.hypot(d.x, d.z) ? d.z * k : far)); this.controls.update();
+  }
   redraw() { this.dirty = true; this.renderer.shadowMap.needsUpdate = true; }
 
   private slow = 0;

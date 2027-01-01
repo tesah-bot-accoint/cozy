@@ -126,6 +126,15 @@ test('the hold button offers to hold while Evening hurries, also if the clock wa
   const t = await time(page); await page.waitForTimeout(800); expect(await time(page)).toBe(t); expect(t).toBeCloseTo(0.82, 5);
 });
 
+// Problem found in the forty-first review.
+test('the left button holds the sun whatever the right one does', async ({ page }) => {
+  await open(page, '', true); const r = (await page.locator('#time').boundingBox())!, still = async () => { const t = await time(page); await page.waitForTimeout(1200); return (await time(page)) === t; };
+  await page.mouse.move(r.x + 12 + (r.width - 24) * (await time(page)), r.y + r.height / 2);
+  await page.mouse.down({ button: 'right' }); await page.mouse.down(); expect(await still()).toBe(true);
+  await page.mouse.up({ button: 'right' }); expect(await still()).toBe(true); await page.mouse.up(); expect(await still()).toBe(false); await expect(page.locator('#time')).not.toBeFocused();
+  await page.mouse.move(r.x + 12 + (r.width - 24) * (await time(page)), r.y + r.height / 2); await page.mouse.down(); await page.mouse.down({ button: 'right' }); await page.mouse.up(); expect(await still()).toBe(false); await page.mouse.up({ button: 'right' });
+});
+
 for (const [width, height] of [[1000, 700], [740, 360], [667, 375], [568, 320], [844, 390], [390, 844], [360, 640], [320, 568], [768, 1024], [1280, 720]]) {
   test(`the clock is clear of everything at ${width} by ${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height }); await open(page); await page.screenshot({ path: `test-results/clock-${width}.png` });
