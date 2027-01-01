@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import type { Pt } from '../core/doc.ts';
 import { REGIONS, type RegionKind } from '../core/land.ts';
-import { scenery, triangles, type GrowthKind } from '../core/scenery.ts';
+import { WORLD_RADIUS } from '../core/constants.ts';
+import type { Ground } from '../core/ground.ts';
+import { scenery, triangles, type GrowthKind, type Scenery } from '../core/scenery.ts';
 import { hash } from '../core/rng.ts';
 import { facets, parts, type Part } from './shapes.ts';
 import { tintGrass } from './plants.ts';
@@ -33,6 +35,8 @@ wild.onBeforeCompile = (s) => {
 vec4 foot = viewMatrix * modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.);
 transformed *= smoothstep(uGaze - 6., uGaze + 4., -foot.z);`);
 };
+/** From the edge of the board the land goes back to what it was over this many metres. */
+const EDGE = WORLD_RADIUS + 1, FADE = 20;
 const soil = new THREE.MeshLambertMaterial({ vertexColors: true });
 const sea = new THREE.MeshStandardMaterial({ color: '#6fa9c6', roughness: 0.28, metalness: 0 });
 
@@ -46,6 +50,27 @@ export class Landscape {
     this.felt = felt;
     this.water = new THREE.Mesh(new THREE.RingGeometry(40, 900, 48, 1).rotateX(-Math.PI / 2), sea); this.group.add(this.water);
   }
+  private scene: Scenery | null = null;
+  private soil!: THREE.BufferGeometry;
+  private wilds: { mesh: THREE.InstancedMesh; near: number[][] }[] = [];
+  private ground: Ground | null = null;
+  /** A house near the edge levels the ground there. The land outside goes along with it. */
+  private more(x: number, z: number): number {
+    const r = Math.hypot(x, z), k = Math.min(1, EDGE / r), t = Math.max(0, Math.min(1, (r - EDGE) / FADE));
+    return t < 1 && this.ground ? this.ground.raised(x * k, z * k) * (1 - t * t * (3 - 2 * t)) : 0;
+  }
+  edge(ground: Ground) {
+    const s = this.scene; if (!s) return;
+    this.ground = ground;
+    const { x, y, z } = s.ground, p = this.soil.getAttribute('position') as THREE.BufferAttribute; let changed = false;
+    for (let i = 0; i < x.length && Math.hypot(x[i], z[i]) < EDGE + FADE + 5; i++) { const h = Math.fround(y[i] + this.more(x[i], z[i])); if (h !== p.getY(i)) { p.setY(i, h); changed = true; } }
+    if (!changed) return;
+    p.needsUpdate = true; this.soil.computeVertexNormals();
+    const m = new THREE.Matrix4();
+    for (const { mesh, near } of this.wilds) { for (const [i, a, b, c] of near) { mesh.getMatrixAt(i, m); m.elements[13] = b + this.more(a, c); mesh.setMatrixAt(i, m); } mesh.instanceMatrix.needsUpdate = true; }
+  }
+  /** Height of the land outside the board. */
+  height(x: number, z: number): number { return this.scene ? this.scene.at(x, z) + this.more(x, z) : 0; }
   /** Look on from this far away from the middle of the picture. */
   look(far: number) { gaze.value = far; }
   /** Returns whether anything changed. */
@@ -53,7 +78,7 @@ export class Landscape {
     if (this.at === place.join()) return false;
     this.at = place.join();
     for (const m of this.shown) { this.group.remove(m); if (m instanceof THREE.InstancedMesh) m.dispose(); else m.geometry.dispose(); }
-    this.shown = [];
+    this.shown = []; this.wilds = [];
     const add = (m: THREE.Mesh) => { this.group.add(m); this.shown.push(m); return m; };
     const s = scenery(place), { x, y, z, color } = s.ground, pos = new Float32Array(x.length * 3), c = new THREE.Color(), tint = new Float32Array(color.length);
     for (let i = 0; i < x.length; i++) { pos[i * 3] = x[i]; pos[i * 3 + 1] = y[i]; pos[i * 3 + 2] = z[i]; c.setRGB(color[i * 3], color[i * 3 + 1], color[i * 3 + 2], THREE.SRGBColorSpace).toArray(tint, i * 3); }
@@ -65,9 +90,9 @@ export class Landscape {
     for (const [shape, list] of sets) {
       const o = new THREE.InstancedMesh(shape, wild, list.length);
       list.forEach((t, i) => { o.setMatrixAt(i, m.compose(new THREE.Vector3(t.x, t.y, t.z), turn.setFromAxisAngle(up, t.turn), new THREE.Vector3(t.size, t.size * (0.9 + 0.25 * hash(i, 5)), t.size))); o.setColorAt(i, c.setScalar(0.82 + 0.3 * t.tone)); });
-      o.frustumCulled = false; add(o);
+      o.frustumCulled = false; add(o); this.wilds.push({ mesh: o, near: list.flatMap((t, i) => (Math.hypot(t.x, t.z) < EDGE + FADE ? [[i, t.x, t.y, t.z]] : [])) });
     }
-    this.water.position.y = s.water;
+    this.water.position.y = s.water; this.scene = s; this.soil = g;
     this.felt.color.set(REGIONS[region].felt); tintGrass(REGIONS[region].blade);
     return true;
   }

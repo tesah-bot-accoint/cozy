@@ -125,14 +125,14 @@ export function stature({ id, kind, x, z }: Thing, walls: readonly { ax: number;
 }
 
 /** The first thing on a line of sight from o in direction d, and how far along it is. */
-export function pickThing(doc: Doc, o: readonly [number, number, number], d: readonly [number, number, number], where: (t: Thing) => { x: number; z: number } = (t) => t): { thing: Thing; t: number } | null {
+export function pickThing(doc: Doc, o: readonly [number, number, number], d: readonly [number, number, number], where: (t: Thing) => { x: number; z: number; /** Height of the ground there. */ y?: number } = (t) => t): { thing: Thing; t: number } | null {
   let best: { thing: Thing; t: number } | null = null;
   const flat = d[0] * d[0] + d[2] * d[2];
   for (const thing of standing(doc)) {
-    const { h, wide } = THINGS[thing.kind], at = where(thing), X = at.x - o[0], Z = at.z - o[2];
+    const { h, wide } = THINGS[thing.kind], at = where(thing), X = at.x - o[0], Z = at.z - o[2], eye = o[1] - (at.y ?? 0);
     // Closest to its middle line, but no higher than its top and not under the ground.
     let t = flat > 1e-9 ? (X * d[0] + Z * d[2]) / flat : 0;
-    if (Math.abs(d[1]) > 1e-9) { const a = (h - o[1]) / d[1], b = -o[1] / d[1]; t = Math.max(Math.min(a, b), Math.min(Math.max(a, b), t)); } else if (o[1] < 0 || o[1] > h) continue;
+    if (Math.abs(d[1]) > 1e-9) { const a = (h - eye) / d[1], b = -eye / d[1]; t = Math.max(Math.min(a, b), Math.min(Math.max(a, b), t)); } else if (eye < 0 || eye > h) continue;
     if (t > 0 && len(d[0] * t - X, d[2] * t - Z) <= wide && (!best || t < best.t)) best = { thing, t };
   }
   return best;

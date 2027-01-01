@@ -18,8 +18,8 @@ Read this first, then continue from the first feature that is not DONE.
 | 12 | Sunrise and sunset (asked for) | DONE | 6 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
 | 13 | Landscapes and map (asked for) | DONE | 3 | `tests/land.test.ts`, `e2e/land.spec.ts` |
 | 14 | Choosing from pictures, and Tips on and off (asked for) | DONE | 4 | `tests/choices.test.ts`, `e2e/choices.spec.ts` |
-| 15 | A much larger area to build in (asked for) | planned | 0 | |
-| 16 | Hills and hollows to build on (asked for) | planned | 0 | |
+| 15 | Hills and hollows to build on (asked for) | DONE (review 50 found one rare thing, fixed) | 6 | `tests/ground.test.ts`, `tests/bend.test.ts`, `e2e/hills.spec.ts`, `e2e/breaker46.spec.ts`, `e2e/breaker47.spec.ts`, `e2e/breaker49.spec.ts` |
+| 16 | A much larger area to build in (asked for) | planned | 0 | |
 | 17 | Second storeys, and more (asked for) | planned | 0 | |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
@@ -323,6 +323,14 @@ The longer bar lay over the top buttons on a low sideways phone: two columns the
 The Lift roofs button takes all roofs off for a look and for building inside. From a low camera, ends that look joined now are joined (`low-camera.test.ts`). Joints no longer break into dots and stones no longer look mottled from afar.
 Lift roofs first stood in the bottom bar; that covered ground to build on and a wall test failed, so it moved to the top bar.
 
+Review 47 of the hills: a garden wall near a house in the mountains could freeze the page for 20 to 80 s, and again on every reload. Fitting stones to the ground split only bent sides, which can make ever thinner slivers along a straight side, without end. Tried: always the longest side (ends, but too many triangles), then a bent side if it is almost the longest (still endless in some villages). Now a bent side for the first six generations and the longest side after that, which always ends. 916 random villages: none endless, about 30 ms for a whole village. Also: after undo the land outside the board could be half a millimetre off; it now compares the heights themselves.
+
+Review 48 of the hills: (1) ground that rises while a house is dragged could swallow a low camera. It is lifted now, while the pointer goes on aiming from where it stood. (2) Stones overlapped by up to 2.4 mm where the ground bends: each could stray 5 mm, more than half a joint. A tighter limit needed too many triangles, so splitting in halves is gone: faces are cut along the lines of the height grid, which fits exactly and always ends. 198,000 places measured: none overlap. (3) Animals stand upright on steep slopes, so their feet do not all touch the ground. Left like that on purpose: tilting them looks odd as they turn. `daytime.spec.ts:60` failed once while a reviewer used the same machine: it looks for the sunset every 0.1 s and missed it.
+
+Review 49 of the hills: the cutting of stones held everywhere. Calling off a drag that had lifted the camera often left it 2.7 m too high: the view settled before the old house, and so the old ground, was built again. It now settles only once everything is built. Also: zooming while the camera is lifted was lost on release, and a window resized meanwhile put the pointer off.
+
+Review 50 of the hills: 500 drags ended in every way left the camera and pointer right, and every stone fitted. One rare thing: undoing a finished edit left a low camera up where the ground had pushed it. The push is remembered now and taken back. Fixed with a test, all tests run again.
+
 ## Tests that were wrong (corrected because you asked)
 `tests/app23.breaker.test.ts`, "a shallow lean-to comes along when the house wall it stands against moves" wanted exactly two rooms every time. Pushed 0.8 m out, the house wall pinches a shallow lean-to into pockets or passes over it, and the flattest ones have slivers at their ends from the start. It still wants exactly two rooms wherever there is room, and now also that the ground in between is indoors. With the old fault put back it fails.
 
@@ -379,14 +387,29 @@ Tests changed because the request replaced what they asked for, for you to look 
 - `tests/region-trees.test.ts` asked that planted trees change with the region. Replaced by `tests/choices.test.ts`, which asks the opposite and keeps the check that no tree takes too much room.
 - `e2e/walkers.spec.ts`, first test: each press of Animal had to bring another animal. It now chooses the same five from the pictures. Its other checks are unchanged.
 
-### 15 to 17. Larger area, hills, storeys: the plan
+### 15 to 17. Hills, larger area, storeys: the plan
 
 Asked for: "I'm limited to one area when I need to be able to interact with the app, I cannot do second stories on building and there is not various land elevation".
 
 - Area: the board of 38 m becomes far larger (`WORLD_RADIUS`, the tile grid, plants, camera, shadows). Edits must stay as quick, so only tiles near an edit may be looked at.
 - Hills: walls, roofs and roads are still worked out on flat ground, and everything is then lifted by the height of the ground below it, in the shaders, from one height map. Lifting straight up opens no gap between stones and makes none overlap, so all rules proved on flat ground still hold. Ground under a house is levelled, with a slope around it. The pointer must find the lifted ground.
 - Storeys: a wall gets a number of storeys. Each storey is a flat scene of its own, set on the one below, with its own doors and windows; only the topmost has a roof. A click with a new tool gives the whole house one more.
-- Scenes saved before must open and stand as they did.
+- Scenes saved before must open, with everything where it was. They stand on hills now as well.
+- Each feature gets its own pull request, as asked. Hills come first: on a larger flat board, rivers and mountainsides would vanish under it.
+
+### 15. Hills
+
+`src/core/ground.ts` has the heights (every half metre, flat triangles between), `src/render/lift.ts` lifts everything drawn. Nothing in stones, roofs, rooms, doors or plants had to change.
+Round 1 found: the ground levelled itself in the middle of a drag and moved away under the pointer, so now it settles when the mouse lets go; a straight drag over a hill gave a bowed wall, so now a long stretch that is straight on the screen is straight on the ground.
+The raised ground also pushed the starting points of two older tests (`save.spec.ts:110`, `breaker32.spec.ts:20`) off the window and under the buttons. The tests are as they were: the middle of every place is now a gentle green, with the hills rising around it.
+Review 46 found eight problems, all fixed (`e2e/breaker46.spec.ts`, `tests/bend.test.ts`):
+- Near the edge of the board clicks were refused and the camera could go into the ground. The board's ground now ends where it is drawn, the camera knows the land outside, and the rim is a grassy bank.
+- A house near the edge tore a gap to the land outside. That land now goes along with it.
+- Long stones came apart where the ground bends. They are split there until they follow it to 5 mm (`src/core/bend.ts`).
+- Things behind a hill could be clicked through it. Small things hung in the air on steep banks.
+- Houses were not level during a drag, or after a press while the scene was being built. Now the ground is always right, and the pointer keeps the ground it began on.
+Choices: mountainsides are made gentler, to build on. Houses less than about three metres apart share one level. The camera rides over the hills.
+Test changed because the request replaced what it asked for: in `tests/land.test.ts`, 'leaves the board free' took the board for flat. It now compares with the hills.
 
 ## Choices made
 - A day lasts ten minutes: sunrise 1.5, day 5, sunset 1.5, night 2. It begins three minutes before sunset, goes by on its own, and can be held. By day and at night the light stands still, which is steady to build by and costs nothing to draw.

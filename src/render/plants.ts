@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lifted, onGround } from './lift.ts';
 import { hash } from '../core/rng.ts';
 import { LEAF, type Field, type Meadow } from '../core/plants.ts';
 import type { World } from '../core/world.ts';
@@ -62,7 +63,7 @@ function plantMaterial(head: string, place: string, tint: string): THREE.MeshSta
 grown = 1. - pow(1. - grown, 3.); vec3 up = vec3(0., 1., 0.); ${place} vUp = normalize((viewMatrix * vec4(up, 0.)).xyz); ${tint}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vUp;').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(vUp);');
   };
-  return m;
+  return lifted(m);
 }
 const TURN = 'float ca = cos(spot.z), sa = sin(spot.z); transformed.xz = mat2(ca, sa, -sa, ca) * transformed.xz;';
 /** Grass is paler or greener from region to region. */
@@ -85,7 +86,7 @@ function instanced(shape: THREE.BufferGeometry): THREE.InstancedBufferGeometry {
   return g;
 }
 const put = (g: THREE.InstancedBufferGeometry, name: string, a: Float32Array, n: number) => { const b = new THREE.InstancedBufferAttribute(a, n); g.setAttribute(name, b); return b; };
-function add(parent: THREE.Group, g: THREE.InstancedBufferGeometry, m: THREE.Material) { const o = new THREE.Mesh(g, m); o.receiveShadow = true; parent.add(o); return o; }
+function add(parent: THREE.Group, g: THREE.InstancedBufferGeometry, m: THREE.Material) { const o = new THREE.Mesh(g, m); o.receiveShadow = true; onGround(o); parent.add(o); return o; }
 
 /** When something that starts coming up now is due, with a small random delay. */
 const due = (delay: number) => { if (growth.instant) return -100; growth.until = Math.max(growth.until, growth.now.value + delay + GROW); return growth.now.value + delay; };

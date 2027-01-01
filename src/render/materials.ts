@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lifted } from './lift.ts';
 
 /**
  * Stones are plain prisms so that they fit exactly. Their worn, rounded look is painted on:
@@ -42,5 +43,5 @@ if (abs(vN.y) < .5) {
       // u grows counter-clockwise around the stone, which is the direction (-n.z, 0, n.x).
       .replace('dFdxSign(a)', '(-a * .75)');
   };
-  return m;
+  return lifted(m);
 }
