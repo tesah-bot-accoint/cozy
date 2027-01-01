@@ -136,7 +136,7 @@ export class View {
       const t = this.controls.target, r = Math.hypot(t.x, t.z);
       if (r > WORLD_RADIUS) { t.x *= WORLD_RADIUS / r; t.z *= WORLD_RADIUS / r; }
       // Whoever turns or zooms in the middle of a drag goes on from what they see.
-      this.eye = null;
+      this.eye = null; this.pushed = 0;
       this.follow();
       this.land.look(this.camera.position.distanceTo(t)); this.fitSun(); this.dirty = true;
     });
@@ -177,10 +177,12 @@ export class View {
 
   /** The camera rides over the hills, and stays above them. */
   private rise = 0;
+  /** How far the ground holds the camera up. Taken back when the ground goes down, unless someone turned the camera meanwhile. */
+  private pushed = 0;
   private follow() {
     const t = this.controls.target, c = this.camera.position, by = this.ground.at(t.x, t.z) - this.rise;
-    this.rise += by; t.y += by; c.y += by;
-    c.y = Math.max(c.y, this.floor());
+    this.rise += by; t.y += by; c.y += by - this.pushed;
+    this.pushed = Math.max(0, this.floor() - c.y); c.y += this.pushed;
   }
   /** As low as the camera may be where it stands. */
   private floor(): number {
