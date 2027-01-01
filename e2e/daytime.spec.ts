@@ -70,6 +70,29 @@ test('the time of day is no step to undo and changes nothing in the scene', asyn
   const was = await scene(); await at(page, 0.74); await page.click('#evening'); await page.keyboard.press('c'); expect(await scene()).toBe(was);
 });
 
+// Problems found in the thirty-eighth review.
+test('the slider works with the keyboard alone', async ({ page }) => {
+  await open(page); await page.locator('#time').focus(); await page.keyboard.press('Home'); expect(await time(page)).toBe(0);
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
+  const a = await time(page); expect(a).toBeGreaterThan(0.05); await expect(page.locator('#time')).toBeFocused();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft'); expect(await time(page)).toBeLessThan(a - 0.02);
+  await page.keyboard.press('End'); expect(await time(page)).toBeGreaterThan(0.99);
+});
+test('the slider can rest on every one of its values', async ({ page }) => {
+  await open(page);
+  const off = await page.locator('#time').evaluate((e: HTMLInputElement) => { const bad: number[] = []; for (let v = 0; v < 1000; v++) { e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); if (+e.value !== v) bad.push(v); } return bad; });
+  expect(off).toEqual([]);
+});
+test('the clock can be held while Evening hurries', async ({ page }) => {
+  await open(page, '', true);
+  for (const held of [false, true]) {
+    await page.evaluate((h) => { const { view, editor } = window.cozy; editor.runClock(!h); view.time = 0.35; }, held);
+    await page.evaluate(() => window.cozy.editor.setEvening()); await expect.poll(() => time(page), { timeout: 20000, intervals: [20] }).toBeGreaterThan(0.36);
+    await page.evaluate(() => (document.querySelector('#hold') as HTMLButtonElement).click()); const t = await time(page); await page.waitForTimeout(1200);
+    expect(await time(page)).toBe(t); expect(t).toBeLessThan(0.819); await expect(page.locator('#hold')).toHaveAttribute('data-run', 'false');
+  }
+});
+
 for (const [width, height] of [[1000, 700], [740, 360], [667, 375], [568, 320], [844, 390], [390, 844], [360, 640], [320, 568], [768, 1024], [1280, 720]]) {
   test(`the clock is clear of everything at ${width} by ${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height }); await open(page); await page.screenshot({ path: `test-results/clock-${width}.png` });

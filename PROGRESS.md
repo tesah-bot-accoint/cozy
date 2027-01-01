@@ -15,7 +15,7 @@ Read this first, then continue from the first feature that is not DONE.
 | 9 | More vegetation: trees, bushes, flower beds (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/greens.test.ts`, `tests/things.test.ts`, `e2e/greens.spec.ts` |
 | 10 | Animals (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
 | 11 | People (asked for) | DONE (review 37 found nothing in normal play) | 6 | the same as 10 |
-| 12 | Sunrise and sunset (asked for) | built, in review 38 | 2 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
+| 12 | Sunrise and sunset (asked for) | review 38's findings fixed, in review 39 | 3 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -340,6 +340,7 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 
 ### 12. Sunrise and sunset
 Looked at other games first: days of 14 to 30 minutes, sunsets from under a minute, and in building toys a time the player chooses. Round 1: the light of a day as a pure function of the time, a sky, a slider and a button to hold the clock. Round 2: the board was too dark at sunset, the slider's colours were off by half a knob, and the sun never came into view. Fixed. In `e2e/greens.spec.ts` one tree was planted where the slider now is; that click moved, the checks are the same.
+Review 38 found three faults, all in the controls, now tested in `e2e/daytime.spec.ts`: the slider lost the keyboard after every key, it fell back by one on a third of its values, and the hold button did not stop the clock while Evening hurried. Light, shadows, lamps, saves and undo held up, and a day measured 600 seconds.
 
 ## Choices made
 - A day lasts ten minutes: sunrise 1.5, day 5, sunset 1.5, night 2. It begins three minutes before sunset, goes by on its own, and can be held. By day and at night the light stands still, which is steady to build by and costs nothing to draw.

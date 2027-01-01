@@ -55,6 +55,9 @@ export class View {
   /** Is it dark, with lamps and windows lit, or soon going to be? */
   get evening() { return dark(this.goal ?? this.clock); }
   set evening(on: boolean) { if (on === this.evening) return; const to = on ? NIGHTFALL : MORNING; if (stroll.still) this.time = to; else { this.goal = to; this.onClock(); } }
+  get hurrying() { return this.goal !== null; }
+  /** Stay at this moment, also on the way to the evening. */
+  rest() { if (this.goal !== null) this.time = this.clock; }
   private backdrop = new Sky();
   private from = new THREE.Vector3();
   private lit = -1;

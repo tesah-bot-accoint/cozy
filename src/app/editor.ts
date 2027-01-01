@@ -127,7 +127,7 @@ export class Editor {
   /** Hurry on to the evening or to the next day. Not an edit either. */
   setEvening(on = !this.view.evening) { this.view.evening = on; this.onChange(); }
   /** Let time go by, or hold it. */
-  runClock(on = !this.view.running) { this.view.running = on; this.view.onClock(); }
+  runClock(on = !this.view.running && !this.view.hurrying) { this.view.running = on; if (!on) this.view.rest(); this.view.onClock(); }
   /** The animal to put down next; asked again while it is in hand, another one. */
   nextAnimal() { const i = (ANIMALS as string[]).indexOf(this.tool); this.animal = i < 0 ? this.animal : ANIMALS[(i + 1) % ANIMALS.length]; this.setTool(this.animal); }
   private animal: ThingKind = ANIMALS[0];
