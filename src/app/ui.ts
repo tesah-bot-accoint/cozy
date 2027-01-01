@@ -21,6 +21,7 @@ export function buildUi(editor: Editor, storage: Storage) {
     move: button(tools, 'tool-move', 'Move', 'Move (M)', () => editor.setTool('move')),
     erase: button(tools, 'tool-erase', 'Erase', 'Erase (E)', () => editor.setTool('erase')),
   };
+  const lift = button(actions, 'lift', 'Lift roofs', 'Take the roofs off to build inside, or put them back (R)', () => editor.liftRoofs());
   const undo = button(actions, 'undo', 'Undo', 'Undo (Ctrl+Z)', () => editor.undo());
   const redo = button(actions, 'redo', 'Redo', 'Redo (Ctrl+Shift+Z)', () => editor.redo());
   const clear = button(actions, 'clear', 'Clear', 'Take everything down (you can undo this)', () => editor.clear());
@@ -34,6 +35,7 @@ export function buildUi(editor: Editor, storage: Storage) {
     storage.touch();
     for (const t of Object.keys(tool) as Tool[]) tool[t].setAttribute('aria-pressed', String(editor.tool === t));
     undo.disabled = !editor.history.canUndo; redo.disabled = !editor.history.canRedo; clear.disabled = !editor.doc.walls.length;
+    lift.setAttribute('aria-pressed', String(editor.view.lifted));
     hint.textContent = HINTS[editor.tool];
   };
   editor.onNote = (text) => { hint.textContent = text; };

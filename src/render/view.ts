@@ -13,9 +13,12 @@ import { RoofLayer } from './roofs.ts';
 class Layer {
   readonly group = new THREE.Group();
   readonly stones = new Map<number, THREE.Mesh>();
-  readonly roofs = new RoofLayer(this.group);
+  /** All roofs, so that they can be lifted off together. */
+  readonly attic = new THREE.Group();
+  readonly roofs = new RoofLayer(this.attic);
   readonly openings = new OpeningLayer(this.group);
   readonly plants = new PlantLayer(this.group);
+  constructor() { this.group.add(this.attic); }
 }
 
 const HAZE = new THREE.Color('#d8cfe0');
@@ -31,6 +34,10 @@ export class View {
   private stoneMat = stoneMaterial();
   private sun = new THREE.DirectionalLight('#ffe0bd', 3.3);
   private dirty = true;
+  private off = false;
+  /** Are the roofs lifted off, to see and build inside? Only the picture changes: the houses keep their roofs. */
+  get lifted() { return this.off; }
+  set lifted(v: boolean) { this.off = v; if (this.layer) this.layer.attic.visible = !v; this.redraw(); }
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
@@ -109,6 +116,7 @@ export class View {
       if (this.layer) this.scene.remove(this.layer.group);
       this.scene.add(layer.group); this.layer = layer;
     }
+    layer.attic.visible = !this.off;
     const news = world.takeNews();
     for (const t of news.tiles) this.stoneTile(layer, t, world.meshes.get(t));
     if (news.roofs) layer.roofs.show(world.roofs());

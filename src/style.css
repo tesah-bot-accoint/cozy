@@ -6,9 +6,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #d9d3e4; -we
 #tools { left: 50%; bottom: 22px; transform: translateX(-50%); }
 #actions { right: 16px; top: 16px; }
 button { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; border-radius: 10px; padding: 8px 14px; cursor: pointer; white-space: nowrap; }
-button:hover:not(:disabled) { background: #efe5e0; }
+button:hover:not(:disabled):not([aria-pressed="true"]) { background: #efe5e0; }
 button:focus-visible { outline: 3px solid #d99a4e; outline-offset: 1px; }
 button[aria-pressed="true"] { background: var(--plum); color: #fff; }
 button:disabled { opacity: 0.35; cursor: default; }
+#lift { margin-right: 6px; }
 #hint { position: fixed; left: 50%; bottom: 82px; transform: translateX(-50%); margin: 0; padding: 5px 14px; border-radius: 99px; background: #fbf5eed9; pointer-events: none; text-align: center; max-width: calc(100vw - 24px); }
-@media (max-width: 620px) { button { padding: 8px 10px; } #actions { left: 8px; right: 8px; top: 8px; justify-content: space-between; } }
+@media (max-width: 620px) { button { padding: 8px 7px; } #actions { left: 8px; right: 8px; top: 8px; justify-content: space-between; } }
+@media (max-width: 400px) { button { padding: 8px 5px; font-size: 14px; } }

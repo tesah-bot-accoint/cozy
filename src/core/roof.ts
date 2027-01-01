@@ -40,6 +40,50 @@ function simplify(p: Path): Path {
   }
   return r.slice(0, -1).map(([X, Y]) => ({ X, Y }));
 }
+/** How much further than its outer edge a tile beside a hip may go up, as a share of the row. */
+const EDGE = 0.15;
+/** How far the corner of a tile may stand out over the slope behind it. */
+const PROUD = 0.14;
+/** Steps in the walls up to this size get no wing of their own. */
+const STEP = 0.85;
+/** How far back the eaves start to lead out to it: so many times as far as the step is deep, and at most so far. */
+const EASE = 3;
+const LEAD = 1.1;
+/**
+ * Where a corner or a short stretch of wall sticks out a little, the eaves lead out to it in a slant line. A tiny wing with
+ * ridge and hips of its own would be smaller than its tiles. `free` tells whether a corner of ground is open.
+ */
+function eased(p: Path, free: (t: Path) => boolean): Path {
+  let q = p;
+  const at = (i: number) => q[((i % q.length) + q.length) % q.length], cross = (a: Path[number], b: Path[number], c: Path[number]) => (b.X - a.X) * (c.Y - b.Y) - (b.Y - a.Y) * (c.X - b.X);
+  const turn = (i: number) => Math.atan2(cross(at(i - 1), at(i), at(i + 1)), (at(i).X - at(i - 1).X) * (at(i + 1).X - at(i).X) + (at(i).Y - at(i - 1).Y) * (at(i + 1).Y - at(i).Y));
+  for (let i = 0, tries = 0; i < q.length && tries < 60; i++, tries++) {
+    if (turn(i) > -0.7) continue;
+    for (const dir of [1, -1]) {
+      // From the inner corner v out to c, and back along the wall from v.
+      const v = at(i), c = at(i + dir), h = len(c.X - v.X, c.Y - v.Y);
+      if (h > STEP * SCALE || turn(i + dir) < 0.3) continue;
+      let left = Math.min(EASE * h, LEAD * SCALE), k = i - dir, last = v, end: Path[number] | null = null;
+      const gone: Path = [v], side = (o: Path[number], e: Path[number]) => dir * ((e.X - c.X) * (o.Y - c.Y) - (e.Y - c.Y) * (o.X - c.X));
+      for (let n = 0; n < q.length - 4; n++, k -= dir) {
+        const o = at(k), l = len(o.X - last.X, o.Y - last.Y);
+        if (l >= left) { const t = left / l; end = { X: Math.round(last.X + (o.X - last.X) * t), Y: Math.round(last.Y + (o.Y - last.Y) * t) }; break; }
+        left -= l; gone.push(o); last = o;
+        // Not round the next corner.
+        if (Math.abs(turn(k)) > 0.7) { end = o; gone.pop(); k -= dir; break; }
+      }
+      if (!end || gone.some((o) => side(o, end!) > -1)) continue;
+      const patch = [c, ...gone, end];
+      if (!free(area(patch) > 0 ? patch : patch.reverse())) continue;
+      const drop = new Set(gone), next = q.filter((o) => !drop.has(o)), j = next.indexOf(c);
+      if (!next.includes(end)) next.splice(dir > 0 ? j : j + 1, 0, end);
+      if (next.length < 3 || tangled(next.map((o): Pt => [o.X, o.Y]))) continue;
+      q = next; i = Math.max(-1, i - 3);
+      break;
+    }
+  }
+  return q;
+}
 /** Does an outline cross itself, or touch itself with a corner? */
 function tangled(q: readonly Pt[]): boolean {
   const n = q.length, side = (a: Pt, b: Pt, c: Pt) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
@@ -107,6 +151,8 @@ function triangles(flat: number[], holes: number[]): number[] {
 
 function* build(key: string, rim: Path): Generator<void, Roof> {
   const v: number[] = [], idx: number[] = [], tiles: number[] = [];
+  /** Tiles at the end of a slope, each with the first triangle that it can meet. */
+  const check: number[] = [];
   const ring = (f: number[], y: number) => { const o = v.length / 3; for (let i = 0; i < f.length; i += 2) v.push(f[i], y, f[i + 1]); return o; };
   /** Fill between an outer ring and the rings inside it. */
   const band = (outer: number[], yo: number, inner: number[][], yi: number, up: boolean) => {
@@ -195,20 +241,24 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     });
     return [low, top];
   };
-  const row = (f: number[], list: Side[], y: number, fullRun: number, fullRise: number, last: boolean, wide: boolean) => {
+  const row = (f: number[], list: Side[], y: number, fullRun: number, fullRise: number, last: boolean, wide: boolean, from: number) => {
     list.forEach(({ x, z, ux, uz, l, a, b, part }, i) => {
       if (l < 0.05) return;
       const run = fullRun * part, rise = fullRise * part, top = l - a - b, low = l - Math.min(0, a) - Math.min(0, b), k = Math.max(1, Math.round(low / 0.36));
       for (let q = 0; q < k; q++) {
-        const t = (q + 0.5) / k, { u0, du } = place(list[i], t);
+        const t = (q + 0.5) / k, { u0, du } = place(list[i], t), w = (low * (1 - 0.45) + top * 0.45) / k;
         // Tiles start a little below the row and run up under the next one, unless the slope ends here.
-        const lo = -Math.max(0.12, Math.min(1, 0.06 / run)), most = last ? 1 + 0.06 / run : part < 1 ? 1 : 1.22, free = wide ? most : climb(f, list, i, t, run, most);
+        const lo = -Math.max(0.12, Math.min(1, 0.06 / run)), most = last ? 1 + 0.06 / run : part < 1 ? 1 : 1.22;
+        let free = wide ? most : climb(f, list, i, t, run, most);
+        // The first and last one stand beside a hip. Their outer edge must not stick out far over it.
+        if (!wide) for (const e of [0, k]) if (e === q || e === q + 1) free = Math.min(free, climb(f, list, i, Math.abs(e - 0.1) / k, run, most) + EDGE);
         if (free < 0.02) continue;
+        if (free < most) check.push(tiles.length, from);
         const hi = Math.min(most, free + 0.03 / run);
         const mid = (lo + hi) / 2, long = hi - lo, at = u0 + du * mid;
         tiles.push(
           x + ux * at - uz * run * mid, y + rise * mid, z + uz * at + ux * run * mid, ux, uz,
-          (ux * du - uz * run) * long, rise * long, (uz * du + ux * run) * long, (low * (1 - 0.45) + top * 0.45) / k,
+          (ux * du - uz * run) * long, rise * long, (uz * du + ux * run) * long, w,
         );
       }
     });
@@ -259,9 +309,49 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       step = a;
     }
     const y = y0 + lift(d), y1 = y0 + lift(d + step);
+    const from = idx.length;
     if (simple) strip(f, y, fromPath(inner[0]), y1); else band(f, y, inner.map(fromPath), y1, true);
-    if (step > 0.015) row(f, sides(f, step), y, step, y1 - y, last, wide);
+    if (step > 0.015) row(f, sides(f, step), y, step, y1 - y, last, wide, from);
     for (const q of inner) if (last) band(fromPath(q), y1, [], 0, true); else todo.push({ p: q, d: d + step, k: k + 1 });
+  }
+  // Shorten those whose upper corners stand out over what lies behind the slope.
+  const box = new Float32Array(check.length ? (idx.length / 3) * 4 : 0);
+  for (let t = check[1], o = (t / 3) * 4; o < box.length; t += 3) {
+    const a = 3 * idx[t], b = 3 * idx[t + 1], c = 3 * idx[t + 2];
+    box[o++] = Math.min(v[a], v[b], v[c]); box[o++] = Math.max(v[a], v[b], v[c]); box[o++] = Math.min(v[a + 2], v[b + 2], v[c + 2]); box[o++] = Math.max(v[a + 2], v[b + 2], v[c + 2]);
+  }
+  for (let c = 0; c < check.length; c += 2) {
+    if (c % 32 === 0) yield;
+    const k = check[c], [x, y, z, ux, uz, vx, vy, vz, w] = tiles.slice(k, k + 9), R = len(vx, vz) / 2 + w / 2, near: number[] = [];
+    for (let t = check[c + 1], o = t / 3 * 4; t < idx.length; t += 3, o += 4) if (box[o] < x + R && box[o + 1] > x - R && box[o + 2] < z + R && box[o + 3] > z - R) near.push(3 * idx[t], 3 * idx[t + 1], 3 * idx[t + 2]);
+    const height = (px: number, pz: number) => {
+      let top = -Infinity;
+      for (let t = 0; t < near.length; t += 3) {
+        const a = near[t], b = near[t + 1], c = near[t + 2], n = (v[b] - v[a]) * (v[c + 2] - v[a + 2]) - (v[b + 2] - v[a + 2]) * (v[c] - v[a]);
+        if (Math.abs(n) < 1e-9) continue;
+        const q = ((v[b] - px) * (v[c + 2] - pz) - (v[b + 2] - pz) * (v[c] - px)) / n, s = ((v[c] - px) * (v[a + 2] - pz) - (v[c + 2] - pz) * (v[a] - px)) / n;
+        if (q >= -1e-6 && s >= -1e-6 && q + s <= 1 + 1e-6) top = Math.max(top, q * v[a + 1] + s * v[b + 1] + (1 - q - s) * v[c + 1]);
+      }
+      return top;
+    };
+    const fit = (at: number, x: number, z: number, w: number, often: number) => {
+      const out = (g: number, side: number) => { const e = g - 0.5, X = x + vx * e + ux * side * w, Z = z + vz * e + uz * side * w, h = height(X, Z); return h > -Infinity ? y + vy * e - h - PROUD : 0; };
+      const left = out(1, -0.49), right = out(1, 0.49), over = Math.max(left, right);
+      // A little too long: lay it down over the ridge.
+      if (over > 0 && over < PROUD) { [x, y - over / 2, z, ux, uz, vx, vy - over, vz, w].forEach((n, i) => { tiles[at + i] = n; }); return; }
+      if (often && left > 0 !== right > 0) {
+        // Only one side is too long: cut it in two lengthwise.
+        const more = tiles.length;
+        tiles.push(...tiles.slice(at, at + 9));
+        fit(at, x - (ux * w) / 4, z - (uz * w) / 4, w / 2, often - 1); fit(more, x + (ux * w) / 4, z + (uz * w) / 4, w / 2, often - 1);
+        return;
+      }
+      let g = 1;
+      while (g > 0.3 && Math.max(out(g, -0.49), out(g, 0.49)) > 0) g *= 0.9;
+      const e = (g - 1) / 2;
+      [x + vx * e, y + vy * e, z + vz * e, ux, uz, vx * g, vy * g, vz * g, w].forEach((n, i) => { tiles[at + i] = n; });
+    };
+    fit(k, x, z, w, 2);
   }
   return { key, outline: base, surface: { v: new Float32Array(v), i: new Uint32Array(idx) }, tiles: new Float32Array(tiles) };
 }
@@ -362,12 +452,12 @@ export class Roofs {
       if (e.eave !== eave[i]) { e.eave = eave[i]; e.out = opened([e], offset([e.p], eave[i], jtMiter, 2)).sort((a, b) => area(b) - area(a))[0]; }
     });
     const name = (i: number) => `${list[i][0].id}@${eave[i]}`;
-    const make = function* (this: Roofs, key: string, shape: () => Paths): Generator<void> {
+    const make = function* (this: Roofs, key: string, shape: () => Paths, ease: (p: Path) => Path = (p) => p): Generator<void> {
       let roofs = this.made.get(key);
       if (!roofs) {
         roofs = [];
         yield;
-        for (const p of shape()) if (area(p) > 0.003) { const q = simplify(p); if (q.length < 3) continue;
+        for (const p of shape()) if (area(p) > 0.003) { const q = ease(simplify(p)); if (q.length < 3) continue;
           // The rooms around may have changed without changing this shape.
           const id = q.map((c) => `${c.X},${c.Y}`).join();
           roofs.push(this.shapes.get(id) ?? (yield* build(id, q)));
@@ -382,7 +472,10 @@ export class Roofs {
       if (s.length <= WHOLE) {
         // A stable order, whatever order the rooms were found in.
         const mine = s.map((i) => list[i][1]).sort((a, b) => before(a.out, b.out) || before(a.p, b.p)), paths = mine.map((e) => e.out);
-        yield* make(s.map(name).sort().join('+'), () => (paths.length > 1 ? opened(mine, boolean(ctUnion, paths, [])) : paths));
+        // Ground under the eaves of another building is taken.
+        const others = [...new Set(s.flatMap((i) => near[i].filter((j) => root(j) !== root(i))))], taken = others.map((j) => list[j][1].out).sort(before);
+        yield* make(`${s.map(name).sort().join('+')}|${others.map(name).sort().join()}`, () => (paths.length > 1 ? opened(mine, boolean(ctUnion, paths, [])) : paths),
+          (p) => eased(p, (t) => !taken.length || !boolean(ctIntersection, [t], taken).some((q) => area(q) > 1e-4)));
       } else for (const i of s) {
         // Each spot belongs to the first room whose eaves reach it. A little overlap hides the seam,
         const me = list[i][1], first = near[i].filter((j) => root(j) === root(i) && before(list[j][1].p, me.p) < 0);

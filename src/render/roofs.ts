@@ -36,6 +36,7 @@ export class RoofLayer {
 
 function make(r: Roof): THREE.Group {
   const g = new THREE.Group(), geo = new THREE.BufferGeometry();
+  g.userData.roof = true;
   geo.setAttribute('position', new THREE.BufferAttribute(r.surface.v, 3));
   geo.setIndex(new THREE.BufferAttribute(r.surface.i, 1));
   geo.computeVertexNormals();

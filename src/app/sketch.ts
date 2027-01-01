@@ -1,5 +1,6 @@
 // From where the pointer went on the screen to where the wall goes on the ground.
-import type { Pt } from '../core/doc.ts';
+import type { Doc, Pt } from '../core/doc.ts';
+import { pointAt, wallLength } from '../core/openings.ts';
 
 /** One pointer position: on the screen, and the ray from the eye through it. `ahead` is how much of the ray points straight into the screen. */
 export interface Sample { sx: number; sy: number; o: readonly [number, number, number]; d: readonly [number, number, number]; ahead: number }
@@ -68,4 +69,52 @@ export function trace(s: readonly Sample[], from: number, to: number): Pt[] {
     if (p) out.push(p);
   }
   return out;
+}
+
+/** Ends that look this close together are meant to join: an angle at the eye, about 16 pixels in an ordinary window. From low down that can be a metre on the ground. */
+const TOGETHER = 0.014;
+/** But never further apart than this. */
+const FAR = 2.5;
+
+/**
+ * Brings the ends of a stroke on open ground to what they seem to touch: the free end of a wall, or the stroke's own beginning.
+ * `free` tells which of the two ends are on open ground. The rest of the stroke gives way evenly, so that straight stays straight.
+ */
+export function join(p: Pt[], s: readonly Sample[], doc: Doc, free: readonly [boolean, boolean]): Pt[] {
+  const n = p.length, way = [0];
+  for (let i = 1; i < n; i++) way.push(way[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
+  const total = way[n - 1];
+  if (n < 2 || total < 1) return p;
+  /** How far apart this sample and a spot on the ground look. */
+  const looks = (q: Sample, [x, z]: Pt) => {
+    const u = x - q.o[0], v = -q.o[1], w = z - q.o[2], l = Math.hypot(u, v, w) * Math.hypot(...q.d);
+    return Math.acos(Math.min(1, (u * q.d[0] + v * q.d[1] + w * q.d[2]) / l));
+  };
+  const pull = (end: 0 | 1): Pt | null => {
+    if (!free[end]) return null;
+    const e = p[end ? n - 1 : 0], q = s[end ? s.length - 1 : 0];
+    // Its direction over a good stretch: from low down even a slightly shaky hand swings far on the ground.
+    let k = end ? n - 1 : 0, best: Pt | null = null, least = TOGETHER;
+    while (Math.abs(way[k] - way[end ? n - 1 : 0]) < Math.min(3, total / 2)) k += end ? -1 : 1;
+    const l = Math.hypot(e[0] - p[k][0], e[1] - p[k][1]) || 1, ux = (e[0] - p[k][0]) / l, uz = (e[1] - p[k][1]) / l;
+    for (const w of doc.walls) if (!w.closed) for (const to of [w.pts[0], w.pts.at(-1)!]) {
+      const dx = to[0] - e[0], dz = to[1] - e[1], d = Math.hypot(dx, dz), a = d < FAR ? looks(q, to) : Infinity;
+      if (a >= least) continue;
+      // A wall drawn beside another one is no part of it.
+      const size = wallLength(w), some = Math.min(3, size / 2), next = pointAt(w, to === w.pts[0] ? some : size - some);
+      const beside = Math.abs((to[0] - next[0]) * uz - (to[1] - next[1]) * ux) < 0.4 * Math.hypot(to[0] - next[0], to[1] - next[1]);
+      if (beside && Math.abs(dx * ux + dz * uz) < 0.5 * d) continue;
+      least = a; best = [dx, dz];
+    }
+    return best;
+  };
+  const a = pull(0);
+  let b = pull(1);
+  // Back where it began?
+  if (!a && !b && free[0] && free[1]) {
+    const dx = p[0][0] - p[n - 1][0], dz = p[0][1] - p[n - 1][1], d = Math.hypot(dx, dz);
+    if (d < FAR && total > 3 * d && total > 4 && looks(s[s.length - 1], p[0]) < TOGETHER) b = [dx, dz];
+  }
+  if (!a && !b) return p;
+  return p.map(([x, z], i) => { const t = way[i] / total; return [x + (a ? a[0] * (1 - t) : 0) + (b ? b[0] * t : 0), z + (a ? a[1] * (1 - t) : 0) + (b ? b[1] * t : 0)]; });
 }

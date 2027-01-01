@@ -4,11 +4,17 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); review 30 found short connecting walls torn loose by a move, fixed, in review 31 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | DONE (nothing found in review 30) | 17 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | review 30 found thin splinters in openings in tight curves, fixed, in review 31 | 6 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | DONE (nothing found in reviews 12 to 30) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | DONE (review 27 found a roof that differed after reloading, fixed; nothing found in reviews 28 to 30) | 6 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in review 31 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | review 31 found crumpled tiles over small corners, fixed, in review 32 | 18 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | DONE (nothing found in review 31) | 6 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | DONE (nothing found in reviews 12 to 31) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | DONE (review 27 found a roof that differed after reloading, fixed; nothing found in reviews 28 to 31) | 6 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
+| 6 | Lift roofs (asked for by the user) | built, in review 32 | 1 | `e2e/lift.spec.ts` |
+| 7 | Paths and brick roads (asked for) | not started | 0 | |
+| 8 | Lamps (asked for) | not started | 0 | |
+| 9 | More vegetation: trees, bushes (asked for) | not started | 0 | |
+| 10 | Animals (asked for) | not started | 0 | |
+| 11 | People (asked for) | not started | 0 | |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -245,13 +251,21 @@ Roofs, plants, saving and undo: nothing found (1,246 random sessions through the
 - Inner walls under a roof can be drawn, but not seen, moved or erased until the roof is opened. Lifting roofs is not in the brief; asked.
 - Speed: long lines across 200 huts take 18.9 ms at worst, tangles of 200 long arcs 57-125 ms, see Open issue.
 
+### Whole-app review (thirty-first review)
+Walls, moving, doors, windows, plants and saving held up. One problem: where a corner sticks out 0.3 to 0.8 m, which happens in a third of houses drawn in four loose strokes, the roof made a tiny wing of its own, smaller than its tiles, and these stood up crumpled. Now in `app25.breaker.test.ts`.
+Round 32: tried only shortening tiles more; that left bare patches, or moved the trouble. What works: the eaves lead out to such a corner in a slant line, and tiles at the end of a slope are fitted to the finished roof: laid over the ridge, cut lengthwise, or shortened. On 400 houses that no test uses, untidy roofs went from 137 to 2. Costs 0.05 ms per roof.
+
+### Known gaps closed
+The Lift roofs button takes all roofs off for a look and for building inside. From a low camera, ends that look joined now are joined (`low-camera.test.ts`). Joints no longer break into dots and stones no longer look mottled from afar.
+Lift roofs first stood in the bottom bar; that covered ground to build on and a wall test failed, so it moved to the top bar.
+
 ## Tests that seem wrong (left for you)
 `tests/app23.breaker.test.ts`, "a shallow lean-to comes along when the house wall it stands against moves": fails. I wrote it in round 29 to count rooms, and the count is not what matters. The flattest lean-tos start with 3 or 4 rooms, as the slivers at their ends count too, and when the house wall moves 0.8 m out it passes over them. "the ends of a shallow lean-to stay on the wall that moves, and the ground between stays covered" checks the same fault by the walls and the roof, and passes. If you agree, the first one can be deleted.
 
 `e2e/save.spec.ts`, "a wall being drawn in one window survives an edit that arrives from another": fails. I wrote it in round 19 with a wrong count. While the mouse is down it expects the wall being drawn to be counted already, but a wall only enters the scene when the mouse is released. So it can only pass if the app counts unfinished walls. By your rule I left it as it is. "a drag under way goes on when an edit arrives from another window" checks the same thing with the right count, and passes. If you agree, the first one can be deleted.
 
 ## Next
-Review 31, fix what it finds, then the fresh-copy check twice in a row.
+Review 32, then features 7 to 11 one at a time, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:
@@ -292,5 +306,9 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 - If the same wall is changed in two tabs at the same moment, one of the two changes wins; if one tab erases it, it stays gone.
 - Clicking the spot near a corner that made a door or window takes that one away again, even if it stands beside the click.
 - A stroke from or to a wall counts as drawn at the height where the pointer touches that wall; between corners it is on the ground.
-- Inner walls divide a house into rooms. The roof stays on, so they are easiest to draw before the house is closed.
+- Inner walls divide a house into rooms. Lift roofs shows them once the house is closed.
 - A wall end that stands against one wall and happens to touch the end of another belongs to the first.
+- Lifted roofs are only a way of looking: not saved, not undone, and back after a reload.
+- Ends join by how close they look on the screen (16 pixels), up to 2.5 m apart.
+- A corner that sticks out less than 0.85 m gets slanted eaves in place of its own little roof wing.
+- New features go in this order: paths and brick roads, lamps, trees and bushes, animals, people.

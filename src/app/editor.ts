@@ -7,7 +7,7 @@ import { WorldPool } from '../core/pool.ts';
 import { warmUp } from '../core/warmup.ts';
 import { COURSE_Y, HALF, WALL_HEIGHT } from '../core/constants.ts';
 import type { View } from '../render/view.ts';
-import { trace, type Sample } from './sketch.ts';
+import { join, trace, type Sample } from './sketch.ts';
 import { History } from './history.ts';
 
 export type Tool = 'build' | 'move' | 'erase';
@@ -38,7 +38,10 @@ export class Editor {
   private g: Gesture | null = null;
   private pending: PointerEvent | null = null;
 
-  constructor(readonly view: View, seed: number) {
+  readonly view: View;
+
+  constructor(view: View, seed: number) {
+    this.view = view;
     this.history = new History(emptyDoc(seed));
     this.show(this.history.doc);
     const c = view.canvas;
@@ -97,6 +100,8 @@ export class Editor {
   undo() { if (this.busy) { this.cancel(); return; } this.show(this.history.undo()); this.onChange(); }
   redo() { if (this.busy) { this.cancel(); return; } this.show(this.history.redo()); this.onChange(); }
   clear() { this.cancel(); if (this.doc.walls.length) this.commit({ ...this.doc, walls: [], openings: [] }); }
+  /** Take all roofs off to see and build inside, or put them back. Not an edit: there is nothing to save or undo. */
+  liftRoofs(off = !this.view.lifted) { this.cancel(); this.view.lifted = off; this.onChange(); }
   setTool(t: Tool) { this.cancel(); this.tool = t; this.onChange(); }
 
   /** First point where the pointer's ray enters a wall. */
@@ -116,6 +121,7 @@ export class Editor {
 
   /** Is there roof between the eye and this distance along the pointer's ray? */
   private behindRoof(clientX: number, clientY: number, hit: Hit): boolean {
+    if (this.view.lifted) return false;
     const { origin: o, direction: d } = this.view.rayAt(clientX, clientY), far = Math.hypot(hit.x - o.x, hit.y - o.y, hit.z - o.z) - 0.05;
     for (const { surface: { v, i } } of this.world.roofs()) for (let k = 0; k < i.length; k += 3) {
       const a = i[k] * 3, b = i[k + 1] * 3, c = i[k + 2] * 3;
@@ -188,7 +194,7 @@ export class Editor {
   private result(g: Gesture): Doc {
     if (this.tool === 'move') return g.hit && g.grab && g.last ? dragWall(g.base, g.hit.wall, g.hit.s, g.last[0] - g.grab[0], g.last[1] - g.grab[1]) : g.base;
     // Still on the wall it started on: along that wall.
-    const stroke: Pt[] = !g.away && g.over ? [[g.hit!.x, g.hit!.z], [g.over.x, g.over.z]] : trace(g.stroke, g.hit?.y ?? 0, g.over?.y ?? 0);
+    const stroke: Pt[] = !g.away && g.over ? [[g.hit!.x, g.hit!.z], [g.over.x, g.over.z]] : join(trace(g.stroke, g.hit?.y ?? 0, g.over?.y ?? 0), g.stroke, g.base, [!g.hit, !g.over]);
     const p = strokeToPath(stroke, g.base);
     return p ? addWall(g.base, p.pts, p.closed) : g.base;
   }
@@ -224,5 +230,6 @@ export class Editor {
     if (k === '1' || k === 'b') this.setTool('build');
     if (k === '2' || k === 'm') this.setTool('move');
     if (k === '3' || k === 'e') this.setTool('erase');
+    if (k === 'r' && !e.repeat) this.liftRoofs();
   }
 }
