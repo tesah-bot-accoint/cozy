@@ -18,7 +18,7 @@ Read this first, then continue from the first feature that is not DONE.
 | 12 | Sunrise and sunset (asked for) | DONE | 6 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
 | 13 | Landscapes and map (asked for) | DONE | 3 | `tests/land.test.ts`, `e2e/land.spec.ts` |
 | 14 | Choosing from pictures, and Tips on and off (asked for) | DONE | 4 | `tests/choices.test.ts`, `e2e/choices.spec.ts` |
-| 15 | Hills and hollows to build on (asked for) | review 49's findings fixed, in review 50 | 5 | `tests/ground.test.ts`, `tests/bend.test.ts`, `e2e/hills.spec.ts`, `e2e/breaker46.spec.ts`, `e2e/breaker47.spec.ts`, `e2e/breaker49.spec.ts` |
+| 15 | Hills and hollows to build on (asked for) | DONE (review 50 found one rare thing, fixed) | 6 | `tests/ground.test.ts`, `tests/bend.test.ts`, `e2e/hills.spec.ts`, `e2e/breaker46.spec.ts`, `e2e/breaker47.spec.ts`, `e2e/breaker49.spec.ts` |
 | 16 | A much larger area to build in (asked for) | planned | 0 | |
 | 17 | Second storeys, and more (asked for) | planned | 0 | |
 
@@ -328,6 +328,8 @@ Review 47 of the hills: a garden wall near a house in the mountains could freeze
 Review 48 of the hills: (1) ground that rises while a house is dragged could swallow a low camera. It is lifted now, while the pointer goes on aiming from where it stood. (2) Stones overlapped by up to 2.4 mm where the ground bends: each could stray 5 mm, more than half a joint. A tighter limit needed too many triangles, so splitting in halves is gone: faces are cut along the lines of the height grid, which fits exactly and always ends. 198,000 places measured: none overlap. (3) Animals stand upright on steep slopes, so their feet do not all touch the ground. Left like that on purpose: tilting them looks odd as they turn. `daytime.spec.ts:60` failed once while a reviewer used the same machine: it looks for the sunset every 0.1 s and missed it.
 
 Review 49 of the hills: the cutting of stones held everywhere. Calling off a drag that had lifted the camera often left it 2.7 m too high: the view settled before the old house, and so the old ground, was built again. It now settles only once everything is built. Also: zooming while the camera is lifted was lost on release, and a window resized meanwhile put the pointer off.
+
+Review 50 of the hills: 500 drags ended in every way left the camera and pointer right, and every stone fitted. One rare thing: undoing a finished edit left a low camera up where the ground had pushed it. The push is remembered now and taken back. Fixed with a test, all tests run again.
 
 ## Tests that were wrong (corrected because you asked)
 `tests/app23.breaker.test.ts`, "a shallow lean-to comes along when the house wall it stands against moves" wanted exactly two rooms every time. Pushed 0.8 m out, the house wall pinches a shallow lean-to into pockets or passes over it, and the flattest ones have slivers at their ends from the start. It still wants exactly two rooms wherever there is room, and now also that the ground in between is indoors. With the old fault put back it fails.

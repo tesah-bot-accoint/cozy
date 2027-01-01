@@ -32,3 +32,11 @@ test('the pointer aims right after the window changed while the camera was lifte
   await low(page); await lift(page); await page.setViewportSize({ width: 700, height: 700 }); await settle(page);
   expect(await page.evaluate(() => { const v = window.cozy.view as any; return v.eye.aspect; })).toBeCloseTo(1, 3); await page.keyboard.press('Escape'); await page.mouse.up();
 });
+// Found in the fiftieth review.
+test('undo takes the camera back down as well, and redo up again', async ({ page }) => {
+  await low(page); const was = await lift(page); await page.mouse.up(); await settle(page); const up = await eye(page);
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press('Control+z'); await settle(page); close(await eye(page), was);
+    await page.keyboard.press('Control+Shift+z'); await settle(page); close(await eye(page), up);
+  }
+});
