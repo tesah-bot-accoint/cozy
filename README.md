@@ -3,6 +3,10 @@ A cozy game to play
 
 Draw with the mouse and a little stone village builds itself.
 
+**To play:** download [`Hearthdoodle.html`](Hearthdoodle.html) (open it here, then press the download button) and double-click it. It opens in the browser, with nothing to install.
+
+To run it from the source instead, with [Node.js](https://nodejs.org) 22 or newer:
+
 ```
 npm install
 npm run dev        # then open the address it prints
@@ -21,4 +25,4 @@ npm run dev        # then open the address it prints
 - Right-drag turns the board, the wheel zooms, Ctrl+Z undoes.
 - The browser remembers the scene. Save and Open keep it in a file. `?seed=5` grows another meadow.
 
-`npm run build` makes a version to put on a web server in `dist/`. `npm test` runs all tests; the browser tests need Chromium (`npx playwright install chromium`, once). `PROGRESS.md` has the history and the design choices.
+`npm run onefile` makes `Hearthdoodle.html` anew. `npm run build` makes a version to put on a web server in `dist/`. `npm test` runs all tests; the browser tests need Chromium (`npx playwright install chromium`, once). `PROGRESS.md` has the history and the design choices.
