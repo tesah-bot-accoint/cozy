@@ -105,7 +105,7 @@ export class World {
   plants(): Plant[] {
     const out: Plant[] = [];
     for (const [kind, f, up] of [['grass', this.meadow.grass, this.up.grass], ['flower', this.meadow.flowers, this.up.flowers]] as const)
-      for (let i = 0; i < up.length; i++) if (up[i]) out.push({ kind, x: f.x[i], y: 0, z: f.z[i], r: f.r });
+      for (let i = 0; i < up.length; i++) if (up[i]) out.push(((f.all ??= [])[i] ??= { kind, x: f.x[i], y: 0, z: f.z[i], r: f.r }));
     for (const t of [...this.ivy.keys()].sort((a, b) => a - b)) { const v = this.ivy.get(t)!; for (let i = 0; i < v.length; i += LEAF) out.push({ kind: 'ivy', x: v[i], y: v[i + 1], z: v[i + 2], r: v[i + 5] }); }
     return out;
   }

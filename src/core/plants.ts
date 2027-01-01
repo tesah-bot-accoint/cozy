@@ -17,7 +17,7 @@ const PATH = 1.3;
 export const GRASS_R = 0.13, FLOWER_R = 0.12;
 
 /** Spots for one kind of plant, sorted by tile: those of tile t are start[t] up to start[t + 1]. */
-export interface Field { r: number; start: Int32Array; x: Float32Array; z: Float32Array; size: Float32Array; tone: Float32Array }
+export interface Field { /** One plant for each spot, made when first asked for and shared by every scene with this meadow. */ all?: Plant[]; r: number; start: Int32Array; x: Float32Array; z: Float32Array; size: Float32Array; tone: Float32Array }
 export interface Meadow { grass: Field; flowers: Field }
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
