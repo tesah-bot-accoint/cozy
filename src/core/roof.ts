@@ -315,22 +315,27 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     for (const q of inner) if (last) band(fromPath(q), y1, [], 0, true); else todo.push({ p: q, d: d + step, k: k + 1 });
   }
   // Shorten those whose upper corners stand out over what lies behind the slope.
-  const box = new Float32Array(check.length ? (idx.length / 3) * 4 : 0);
-  for (let t = 0, o = 0; o < box.length; t += 3) {
+  // The roof is sorted into squares of a metre, so that each tile only looks at what is near.
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (let k = 0; k < v.length; k += 3) { x0 = Math.min(x0, v[k]); x1 = Math.max(x1, v[k]); z0 = Math.min(z0, v[k + 2]); z1 = Math.max(z1, v[k + 2]); }
+  const wide = Math.floor(x1 - x0) + 1, deep = Math.floor(z1 - z0) + 1, squares: number[][] = [];
+  if (check.length) for (let t = 0; t < idx.length; t += 3) {
     const a = 3 * idx[t], b = 3 * idx[t + 1], c = 3 * idx[t + 2];
-    box[o++] = Math.min(v[a], v[b], v[c]); box[o++] = Math.max(v[a], v[b], v[c]); box[o++] = Math.min(v[a + 2], v[b + 2], v[c + 2]); box[o++] = Math.max(v[a + 2], v[b + 2], v[c + 2]);
+    if (Math.abs((v[b] - v[a]) * (v[c + 2] - v[a + 2]) - (v[b + 2] - v[a + 2]) * (v[c] - v[a])) < 1e-9) continue;
+    const i1 = Math.floor(Math.max(v[a], v[b], v[c]) - x0), j0 = Math.floor(Math.min(v[a + 2], v[b + 2], v[c + 2]) - z0), j1 = Math.floor(Math.max(v[a + 2], v[b + 2], v[c + 2]) - z0);
+    for (let i = Math.floor(Math.min(v[a], v[b], v[c]) - x0); i <= i1; i++) for (let j = j0; j <= j1; j++) (squares[i * deep + j] ??= []).push(a, b, c);
   }
   for (let c = 0; c < check.length; c++) {
     if (c % 16 === 0) yield;
     const k = check[c], x = tiles[k], y = tiles[k + 1], z = tiles[k + 2], ux = tiles[k + 3], uz = tiles[k + 4], vx = tiles[k + 5], vy = tiles[k + 6], vz = tiles[k + 7], w = tiles[k + 8];
-    // Its foot does not matter.
-    const mx = x + vx * 0.12, mz = z + vz * 0.12, R = len(vx, vz) * 0.38 + w / 2, near: number[] = [];
-    for (let t = 0, o = 0; t < idx.length; t += 3, o += 4) if (box[o] < mx + R && box[o + 1] > mx - R && box[o + 2] < mz + R && box[o + 3] > mz - R) near.push(3 * idx[t], 3 * idx[t + 1], 3 * idx[t + 2]);
-    const height = (px: number, pz: number) => {
+    /** Height of the roof over a spot, or the first height found that is `enough`. */
+    const height = (px: number, pz: number, enough: number) => {
+      const i = Math.floor(px - x0), j = Math.floor(pz - z0), near = i >= 0 && j >= 0 && i < wide && j < deep ? squares[i * deep + j] : undefined;
       let top = -Infinity;
-      for (let t = 0; t < near.length; t += 3) {
-        const a = near[t], b = near[t + 1], c = near[t + 2], n = (v[b] - v[a]) * (v[c + 2] - v[a + 2]) - (v[b + 2] - v[a + 2]) * (v[c] - v[a]);
-        if (Math.abs(n) < 1e-9) continue;
+      if (near) for (let t = near.length - 3; t >= 0 && top < enough; t -= 3) {
+        const a = near[t], b = near[t + 1], c = near[t + 2];
+        if ((v[a] < px && v[b] < px && v[c] < px) || (v[a] > px && v[b] > px && v[c] > px) || (v[a + 2] < pz && v[b + 2] < pz && v[c + 2] < pz) || (v[a + 2] > pz && v[b + 2] > pz && v[c + 2] > pz)) continue;
+        const n = (v[b] - v[a]) * (v[c + 2] - v[a + 2]) - (v[b + 2] - v[a + 2]) * (v[c] - v[a]);
         const q = ((v[b] - px) * (v[c + 2] - pz) - (v[b + 2] - pz) * (v[c] - px)) / n, s = ((v[c] - px) * (v[a + 2] - pz) - (v[c + 2] - pz) * (v[a] - px)) / n;
         if (q >= -1e-6 && s >= -1e-6 && q + s <= 1 + 1e-6) top = Math.max(top, q * v[a + 1] + s * v[b + 1] + (1 - q - s) * v[c + 1]);
       }
@@ -338,7 +343,7 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
     };
     const WHOLE_TILE = 2;
     const fit = (at: number, x: number, z: number, w: number, often: number) => {
-      const out = (g: number, side: number) => { const e = g - 0.5, X = x + vx * e + ux * side * w, Z = z + vz * e + uz * side * w, h = height(X, Z); return h > -Infinity ? y + vy * e - h - PROUD : 0; };
+      const out = (g: number, side: number) => { const e = g - 0.5, X = x + vx * e + ux * side * w, Z = z + vz * e + uz * side * w, Y = y + vy * e - PROUD, h = height(X, Z, Y); return h > -Infinity ? Y - h : 0; };
       // A ridge may run so close to a corner that only the part just inside it stands out.
       const left = Math.max(out(1, -0.49), out(0.97, -0.45)), right = Math.max(out(1, 0.49), out(0.97, 0.45)), over = Math.max(left, right);
       if (over <= 0 && often === WHOLE_TILE) return;

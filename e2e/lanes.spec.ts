@@ -7,7 +7,7 @@ const lanes = (page: Page) => page.evaluate(() => window.cozy.editor.doc.lanes.m
 const scene = (page: Page) => page.evaluate(() => { const e = window.cozy.editor; e.finish(); const text = (v: unknown) => { const s = JSON.stringify(v); let h = 0; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0; return [s.length, h]; }; return JSON.stringify([e.doc.nextId && e.doc.walls.length, e.doc.lanes, text(e.world.paving()), text(e.world.plants().map((q) => JSON.stringify(q)).sort())]); });
 
 test('a path and a brick road are drawn with the mouse, moved, erased, and undone', async ({ page }) => {
-  const errors = await open(page); await look(page, [3, 15, 17], [0, 0, 2]);
+  const errors = await open(page); await look(page, [0, 19, 23], [-1, 0, 2]);
   const empty = await scene(page);
   await draw(page, HOUSE);
   const [door] = await toScreen(page, [[0, 3.25]], 0.5); await page.mouse.click(...door);
@@ -18,7 +18,7 @@ test('a path and a brick road are drawn with the mouse, moved, erased, and undon
   expect(await walls(page)).toBe(1); expect(await lanes(page)).toEqual(['brick', 'path', 'path']);
   await settle(page); await page.screenshot({ path: 'test-results/lanes.png' });
   await look(page, [3, 3.5, 11], [0, 0.5, 4]); await settle(page); await page.screenshot({ path: 'test-results/lanes-low.png' });
-  await look(page, [3, 15, 17], [0, 0, 2]);
+  await look(page, [0, 19, 23], [-1, 0, 2]);
   const was = await scene(page);
   // Slide the path.
   await page.click('#tool-move'); await draw(page, [[5, 5.1], [6, 7]]);
@@ -34,7 +34,7 @@ test('a path and a brick road are drawn with the mouse, moved, erased, and undon
 });
 
 test('roads are there again after a reload, and Clear takes them along', async ({ page }) => {
-  await open(page); await look(page, [3, 15, 17], [0, 0, 2]);
+  await open(page); await look(page, [0, 19, 23], [-1, 0, 2]);
   await page.keyboard.press('n'); await draw(page, [[-4, 0], [4, 3]]);
   await page.keyboard.press('p'); await draw(page, [[-3, 4], [5, -3]]);
   const was = await scene(page);
