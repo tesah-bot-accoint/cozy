@@ -4,7 +4,7 @@ import type { Pt } from '../core/doc.ts';
 import { REGIONS, type RegionKind } from '../core/land.ts';
 import { WORLD_RADIUS } from '../core/constants.ts';
 import type { Ground } from '../core/ground.ts';
-import { scenery, SPOKES, triangles, type GrowthKind, type Scenery } from '../core/scenery.ts';
+import { scenery, triangles, type GrowthKind, type Scenery } from '../core/scenery.ts';
 import { hash } from '../core/rng.ts';
 import { facets, parts, type Part } from './shapes.ts';
 import { tintGrass } from './plants.ts';
@@ -53,7 +53,6 @@ export class Landscape {
   private scene: Scenery | null = null;
   private soil!: THREE.BufferGeometry;
   private wilds: { mesh: THREE.InstancedMesh; near: number[][] }[] = [];
-  private edged = '';
   private ground: Ground | null = null;
   /** A house near the edge levels the ground there. The land outside goes along with it. */
   private more(x: number, z: number): number {
@@ -63,11 +62,9 @@ export class Landscape {
   edge(ground: Ground) {
     const s = this.scene; if (!s) return;
     this.ground = ground;
-    let key = ''; for (let a = 0; a < SPOKES * 2; a++) { const b = (a / SPOKES) * Math.PI; key += `${Math.round(ground.raised(Math.cos(b) * EDGE, Math.sin(b) * EDGE) * 500)},`; }
-    if (key === this.edged) return;
-    this.edged = key;
-    const { x, y, z } = s.ground, p = this.soil.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < x.length && Math.hypot(x[i], z[i]) < EDGE + FADE + 5; i++) p.setY(i, y[i] + this.more(x[i], z[i]));
+    const { x, y, z } = s.ground, p = this.soil.getAttribute('position') as THREE.BufferAttribute; let changed = false;
+    for (let i = 0; i < x.length && Math.hypot(x[i], z[i]) < EDGE + FADE + 5; i++) { const h = Math.fround(y[i] + this.more(x[i], z[i])); if (h !== p.getY(i)) { p.setY(i, h); changed = true; } }
+    if (!changed) return;
     p.needsUpdate = true; this.soil.computeVertexNormals();
     const m = new THREE.Matrix4();
     for (const { mesh, near } of this.wilds) { for (const [i, a, b, c] of near) { mesh.getMatrixAt(i, m); m.elements[13] = b + this.more(a, c); mesh.setMatrixAt(i, m); } mesh.instanceMatrix.needsUpdate = true; }
@@ -95,7 +92,7 @@ export class Landscape {
       list.forEach((t, i) => { o.setMatrixAt(i, m.compose(new THREE.Vector3(t.x, t.y, t.z), turn.setFromAxisAngle(up, t.turn), new THREE.Vector3(t.size, t.size * (0.9 + 0.25 * hash(i, 5)), t.size))); o.setColorAt(i, c.setScalar(0.82 + 0.3 * t.tone)); });
       o.frustumCulled = false; add(o); this.wilds.push({ mesh: o, near: list.flatMap((t, i) => (Math.hypot(t.x, t.z) < EDGE + FADE ? [[i, t.x, t.y, t.z]] : [])) });
     }
-    this.water.position.y = s.water; this.scene = s; this.soil = g; this.edged = '';
+    this.water.position.y = s.water; this.scene = s; this.soil = g;
     this.felt.color.set(REGIONS[region].felt); tintGrass(REGIONS[region].blade);
     return true;
   }
