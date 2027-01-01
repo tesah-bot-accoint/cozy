@@ -5,16 +5,16 @@ Read this first, then continue from the first feature that is not DONE.
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
 | 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in review 31 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | review 31 found crumpled tiles over small corners, and review 32 a few tiles beside ridges; fixed, in review 37 | 18 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 2 | Roofs | DONE (review 37 found nothing in normal play; known limit: brick-sized pockets between tangled walls) | 20 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
 | 3 | Windows and doors | DONE (nothing found in review 31) | 6 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
 | 4 | Plants | DONE (nothing found in reviews 12 to 31) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
 | 5 | Save and undo | DONE (review 27 found a roof that differed after reloading, fixed; nothing found in reviews 28 to 31) | 6 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
-| 6 | Lift roofs (asked for by the user) | review 32's findings fixed, in review 37 | 1 | `e2e/lift.spec.ts` |
-| 7 | Paths and brick roads (asked for) | review 32's findings fixed, in review 37 | 1 | `tests/lanes.test.ts`, `e2e/lanes.spec.ts` |
-| 8 | Lamps and evening (asked for) | review 32's findings fixed, in review 37 | 1 | `tests/things.test.ts`, `e2e/things.spec.ts` |
-| 9 | More vegetation: trees, bushes, flower beds (asked for) | built, in review 37 | 1 | `tests/greens.test.ts`, `tests/things.test.ts`, `e2e/greens.spec.ts` |
-| 10 | Animals (asked for) | built, in review 37 | 1 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
-| 11 | People (asked for) | built, in review 37 | 1 | the same as 10 |
+| 6 | Lift roofs (asked for by the user) | DONE (review 37 found nothing in normal play) | 2 | `e2e/lift.spec.ts` |
+| 7 | Paths and brick roads (asked for) | DONE (review 37 found nothing in normal play) | 5 | `tests/lanes.test.ts`, `e2e/lanes.spec.ts` |
+| 8 | Lamps and evening (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/things.test.ts`, `e2e/things.spec.ts` |
+| 9 | More vegetation: trees, bushes, flower beds (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/greens.test.ts`, `tests/things.test.ts`, `e2e/greens.spec.ts` |
+| 10 | Animals (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
+| 11 | People (asked for) | DONE (review 37 found nothing in normal play) | 6 | the same as 10 |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -295,6 +295,11 @@ Found, now in `tests/app30.breaker.test.ts` and `e2e/breaker36.spec.ts`:
 - A thing let go on the wall of a closed house could step aside into it. The roof check now looks at the spot where a thing ends up, not only at the spot aimed at, for clicks and for Move.
 - A click on the sky put a thing on the far rim, often out of sight. It now does nothing but say "That is off the board."
 - One shut into a corner could stand with its nose in the second wall. It looks the way that leaves the most room.
+
+### Whole-app review (thirty-seventh review)
+No fault in normal play: about 4,700 random drawings kept to every limit, and saves, two tabs, full storage and 12,000-step histories held up. Two small flaws:
+- On small phones held sideways the hint covered the edge of the left panel. Fixed, tested in `e2e/phone.spec.ts`. The hint on touch screens now speaks of two fingers, not of a right mouse button.
+- Known limit: in about 1% of tangled random scenes a pocket between walls of up to 0.008 m2 (12 by 21 cm) has no roof. It is the size of one brick and seen only from above. Left as it is, because the loops the brief names are all covered and changes to the roof search put those at risk.
 
 ### 7 to 11. Roads, lamps, greenery, animals, people
 Round 1 of each, tests first and seen to fail.

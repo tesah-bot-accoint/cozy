@@ -3,8 +3,9 @@ import type { Editor, Tool } from './editor.ts';
 import type { Storage } from './storage.ts';
 
 const animal = (name: string, next: string) => `Click to add a ${name}, and it goes for a stroll. Press the button again for a ${next}. Click a ${name} to take it away.`;
+const TURN = matchMedia('(hover: none) and (pointer: coarse)').matches ? 'Two fingers turn and zoom.' : 'Right-drag to turn.';
 const HINTS: Record<Tool, string> = {
-  build: 'Drag to draw walls. Click one low for a door, higher for a window. Right-drag to turn.',
+  build: `Drag to draw walls. Click one low for a door, higher for a window. ${TURN}`,
   move: 'Drag a wall to slide or bend it, a corner to move just that. Drag a path to slide it, its end to stretch it.',
   erase: 'Click a wall, a path or anything else to take it away.',
   path: 'Drag on the ground to lay stepping stones.',
