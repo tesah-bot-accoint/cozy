@@ -5,16 +5,16 @@ Read this first, then continue from the first feature that is not DONE.
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
 | 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in review 31 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | review 31 found crumpled tiles over small corners, and review 32 a few tiles beside ridges; fixed, in review 35 | 18 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 2 | Roofs | review 31 found crumpled tiles over small corners, and review 32 a few tiles beside ridges; fixed, in review 36 | 18 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
 | 3 | Windows and doors | DONE (nothing found in review 31) | 6 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
 | 4 | Plants | DONE (nothing found in reviews 12 to 31) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
 | 5 | Save and undo | DONE (review 27 found a roof that differed after reloading, fixed; nothing found in reviews 28 to 31) | 6 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
-| 6 | Lift roofs (asked for by the user) | review 32's findings fixed, in review 35 | 1 | `e2e/lift.spec.ts` |
-| 7 | Paths and brick roads (asked for) | review 32's findings fixed, in review 35 | 1 | `tests/lanes.test.ts`, `e2e/lanes.spec.ts` |
-| 8 | Lamps and evening (asked for) | review 32's findings fixed, in review 35 | 1 | `tests/things.test.ts`, `e2e/things.spec.ts` |
-| 9 | More vegetation: trees, bushes, flower beds (asked for) | built, in review 35 | 1 | `tests/greens.test.ts`, `tests/things.test.ts`, `e2e/greens.spec.ts` |
-| 10 | Animals (asked for) | built, in review 35 | 1 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
-| 11 | People (asked for) | built, in review 35 | 1 | the same as 10 |
+| 6 | Lift roofs (asked for by the user) | review 32's findings fixed, in review 36 | 1 | `e2e/lift.spec.ts` |
+| 7 | Paths and brick roads (asked for) | review 32's findings fixed, in review 36 | 1 | `tests/lanes.test.ts`, `e2e/lanes.spec.ts` |
+| 8 | Lamps and evening (asked for) | review 32's findings fixed, in review 36 | 1 | `tests/things.test.ts`, `e2e/things.spec.ts` |
+| 9 | More vegetation: trees, bushes, flower beds (asked for) | built, in review 36 | 1 | `tests/greens.test.ts`, `tests/things.test.ts`, `e2e/greens.spec.ts` |
+| 10 | Animals (asked for) | built, in review 36 | 1 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
+| 11 | People (asked for) | built, in review 36 | 1 | the same as 10 |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -283,6 +283,11 @@ The engine, saves, undo, two tabs and drawing after a reload all held up. Found,
 - Someone on the way home walked through a newcomer who was put in between. Now the way home must lie on their own side as well; if not, they vanish and turn up at home.
 - Erase missed someone who walked on while the button was held. It now takes whoever was pressed.
 - Trees close to a house reached through its eaves. They are smaller there.
+
+### Whole-app review (thirty-fifth review)
+Random drawings kept to all limits for stones, gaps, openings, roofs, plants, saves and undo. Found, now in `tests/app29.breaker.test.ts` and `e2e/breaker35.spec.ts`:
+- A thing with no room where you click steps aside, and could step through the wall into the house, out of sight. It stays on its side of every wall now, or a note says there is no room.
+- A path could be slid under a roof, where drawing one is refused. It waits at the last spot in sight now.
 
 ### 7 to 11. Roads, lamps, greenery, animals, people
 Round 1 of each, tests first and seen to fail.

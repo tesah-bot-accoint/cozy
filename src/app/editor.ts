@@ -270,9 +270,15 @@ export class Editor {
       // Not under or behind a roof, where it would be lost: it waits at the last spot in sight.
       const x = g.thing.x + g.last[0] - g.grab[0], z = g.thing.z + g.last[1] - g.grab[1];
       if (this.hidden(x, g.thing.y, z)) { g.roofed = true; return g.seen ?? g.base; }
-      return (g.seen = moveThing(g.base, g.thing.id, x, z));
+      const next = moveThing(g.base, g.thing.id, x, z);
+      return next === g.base ? g.seen ?? next : (g.seen = next);
     }
-    if (this.tool === 'move' && g.lane) return g.grab && g.last ? dragLane(g.base, g.lane.id, g.lane.s, g.last[0] - g.grab[0], g.last[1] - g.grab[1]) : g.base;
+    if (this.tool === 'move' && g.lane) {
+      if (!g.grab || !g.last) return g.base;
+      const next = dragLane(g.base, g.lane.id, g.lane.s, g.last[0] - g.grab[0], g.last[1] - g.grab[1]);
+      if (next.lanes.find((l) => l.id === g.lane!.id)?.pts.every(([x, z]) => this.hidden(x, 0, z))) { g.roofed = true; return g.seen ?? g.base; }
+      return (g.seen = next);
+    }
     if (this.tool === 'move') return g.hit && g.grab && g.last ? dragWall(g.base, g.hit.wall, g.hit.s, g.last[0] - g.grab[0], g.last[1] - g.grab[1]) : g.base;
     // Still on the wall it started on: along that wall.
     const stroke: Pt[] = !g.away && g.over ? [[g.hit!.x, g.hit!.z], [g.over.x, g.over.z]] : join(trace(g.stroke, g.hit?.y ?? 0, g.over?.y ?? 0), g.stroke, g.base, [!g.hit, !g.over]);

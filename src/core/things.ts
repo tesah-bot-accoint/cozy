@@ -47,17 +47,22 @@ function* lines(list: readonly { pts: readonly Pt[]; closed: boolean }[], x: num
 }
 const round = (v: number) => Math.round(v * 1000) / 1000 + 0;
 
-/** The free spot closest to (x, z), or null if there is none nearby. `self` is the thing that moves there, if it is not new. */
+/** Would stepping from a to p mean going through this wall? */
+const through = (ax: number, az: number, px: number, pz: number, [cx, cz, dx, dz]: Line) => {
+  const side = (ux: number, uz: number, vx: number, vz: number, wx: number, wz: number) => (vx - ux) * (wz - uz) - (vz - uz) * (wx - ux);
+  return side(ax, az, px, pz, cx, cz) * side(ax, az, px, pz, dx, dz) <= 0 && side(cx, cz, dx, dz, ax, az) * side(cx, cz, dx, dz, px, pz) < 0;
+};
+/** The free spot closest to (x, z) on the same side of every wall, or null if there is none nearby. `self` is the thing that moves there, if it is not new. */
 export function room(doc: Doc, kind: ThingKind, x: number, z: number, self = 0): Pt | null {
   const { r } = THINGS[kind], far = len(x, z), k = far > EDGE ? EDGE / far : 1;
   x *= k; z *= k;
-  const keep: { line: Line; d: number }[] = [];
-  for (const line of lines(doc.walls, x, z, ASIDE + HALF + r)) keep.push({ line, d: HALF + r + 0.002 });
+  const keep: { line: Line; d: number }[] = [], walls = [...lines(doc.walls, x, z, ASIDE + HALF + r)];
+  for (const line of walls) keep.push({ line, d: HALF + r + 0.002 });
   for (const kind of ['path', 'brick'] as const) { const d = LANES[kind].bed + r * 0.5 + 0.002; for (const line of lines(doc.lanes.filter((l) => l.kind === kind), x, z, ASIDE + d)) keep.push({ line, d }); }
   for (const t of doc.things) if (t.id !== self && len(t.x - x, t.z - z) < ASIDE + 3) keep.push({ line: [t.x, t.z, t.x, t.z], d: r + THINGS[t.kind].r + 0.002 });
   for (let a = 0; a <= ASIDE; a += 0.1) for (let i = 0, n = a ? Math.ceil(6 + a * 20) : 1; i < n; i++) {
     const p = round(x + a * Math.cos((i / n) * 2 * Math.PI)), q = round(z + a * Math.sin((i / n) * 2 * Math.PI));
-    if (len(p, q) <= EDGE + 0.01 && keep.every(({ line: [ax, az, bx, bz], d }) => distSeg2(p, q, ax, az, bx, bz) >= d * d)) return [p, q];
+    if (len(p, q) <= EDGE + 0.01 && keep.every(({ line: [ax, az, bx, bz], d }) => distSeg2(p, q, ax, az, bx, bz) >= d * d) && !walls.some((w) => through(x, z, p, q, w))) return [p, q];
   }
   return null;
 }
