@@ -62,7 +62,7 @@ export class Editor {
   readonly view: View;
 
   constructor(view: View, seed: number) {
-    this.view = view; view.steady = () => this.busy; this.recall();
+    this.view = view; view.steady = () => this.busy || this.unfinished; this.recall();
     this.history = new History(emptyDoc(seed));
     this.show(this.history.doc);
     const c = view.canvas;
@@ -88,6 +88,7 @@ export class Editor {
     this.pool.show(doc);
     this.unfinished = !this.world.run(SLICE);
     if (!this.unfinished || this.busy) this.view.sync(this.world);
+    this.view.settle();
     this.lastEditMs = performance.now() - since;
     this.longestSliceMs = Math.max(this.longestSliceMs, this.lastEditMs);
   }
@@ -96,7 +97,7 @@ export class Editor {
     if (this.unfinished) {
       const t = performance.now();
       this.unfinished = !this.world.run(SLICE);
-      this.view.sync(this.world);
+      this.view.sync(this.world); this.view.settle();
       const ms = performance.now() - t;
       this.lastEditMs += ms; this.longestSliceMs = Math.max(this.longestSliceMs, ms);
     } else if (this.rehearsal && !this.busy) {
@@ -104,7 +105,7 @@ export class Editor {
     }
   }
   /** Finish everything now. */
-  finish() { this.world.run(); this.unfinished = false; this.view.sync(this.world); }
+  finish() { this.world.run(); this.unfinished = false; this.view.sync(this.world); this.view.settle(); }
   commit(doc: Doc, since?: number) { this.history.push(doc); this.show(this.doc, since); this.onChange(); }
   /** Take over a whole history, such as one from a save. */
   load(h: History) { this.cancel(); this.history = h; this.show(this.doc); this.onChange(); }
@@ -354,7 +355,7 @@ export class Editor {
   cancel() {
     if (!this.g) return;
     this.g = null; this.pending = null; this.aim = null;
-    this.show(this.doc); this.view.settle();
+    this.show(this.doc);
   }
 
   /** Arrow keys held down lead the camera over the land. */
