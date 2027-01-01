@@ -287,7 +287,8 @@ export class Editor {
     const t = performance.now();
     this.g = null; this.pending = null;
     if (this.view.canvas.hasPointerCapture(e.pointerId)) this.view.canvas.releasePointerCapture(e.pointerId);
-    if (this.tool === 'erase') { if (g.thing) { if (this.pickThing(e)?.id === g.thing.id) this.commit(removeThing(g.base, g.thing.id)); } else if (g.hit && (!g.moved || this.pick(e.clientX, e.clientY)?.wall === g.hit.wall)) this.commit(removeWall(g.base, g.hit.wall)); else if (g.lane && !this.pick(e.clientX, e.clientY) && this.pickLane(e)?.id === g.lane.id) this.commit(removeLane(g.base, g.lane.id)); }
+    if (this.tool === 'erase') { if (g.thing) { // Someone pressed may have walked on by now.
+      if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < SHAKY_CLICK || this.pickThing(e)?.id === g.thing.id) this.commit(removeThing(g.base, g.thing.id)); } else if (g.hit && (!g.moved || this.pick(e.clientX, e.clientY)?.wall === g.hit.wall)) this.commit(removeWall(g.base, g.hit.wall)); else if (g.lane && !this.pick(e.clientX, e.clientY) && this.pickLane(e)?.id === g.lane.id) this.commit(removeLane(g.base, g.lane.id)); }
     else if (g.moved) { const next = this.result(g); if (next === g.base) this.show(next); else this.commit(next, t); if (g.roofed) this.onNote(ROOFED); }
     else if (isThing(this.tool)) this.place(g, this.tool, e);
     else if (this.tool === 'build' && g.hit && !this.behindRoof(g.x, g.y, g.hit)) this.click(g.hit);

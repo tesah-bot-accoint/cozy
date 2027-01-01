@@ -34,19 +34,23 @@ function free(t: Thing, ax: number, az: number, bx: number, bz: number, near: re
   }
   return walls.every((s) => apart2(ax, az, bx, bz, s) >= (HALF + room * r) ** 2);
 }
+/** Everyone keeps to their own side of the line half way between two homes, so nobody ever meets. */
+function ownSide(t: Thing, x: number, z: number, all: readonly Thing[]): boolean {
+  for (const o of all) if (o !== t && WALKERS.includes(o.kind)) {
+    const dx = o.x - t.x, dz = o.z - t.z, d = len(dx, dz);
+    if (d < 4 * ROAM && ((x - t.x) * dx + (z - t.z) * dz) / d > (d - THINGS[t.kind].r - THINGS[o.kind].r) / 2 + 1e-6) return false;
+  }
+  return true;
+}
 /** Can it walk straight home from here? */
-export const homeward = (t: Thing, x: number, z: number, all: readonly Thing[], size: Sizes, walls: readonly Line[]): boolean => free(t, x, z, t.x, t.z, all, size, walls, 0.4);
+export const homeward = (t: Thing, x: number, z: number, all: readonly Thing[], size: Sizes, walls: readonly Line[]): boolean => ownSide(t, x, z, all) && free(t, x, z, t.x, t.z, all, size, walls, 0.4);
 
 export function plan(seed: number, t: Thing, all: readonly Thing[], size: Sizes, walls: readonly Line[]): Route {
   const { r } = THINGS[t.kind], { x, z } = t, h = (n: number) => hash(seed, t.id, n, 801), spots: Pt[] = [], rests: number[] = [];
   const near = all.filter((q) => q !== t && len(q.x - x, q.z - z) < 2 * ROAM + 2);
   const ok = (p: number, q: number): boolean => {
     if (len(p, q) > WORLD_RADIUS - 0.6) return false;
-    for (const o of near) if (WALKERS.includes(o.kind)) {
-      // Everyone keeps to their own side of the line half way between two homes, so nobody ever meets.
-      const dx = o.x - x, dz = o.z - z, d = len(dx, dz);
-      if (((p - x) * dx + (q - z) * dz) / d > (d - r - THINGS[o.kind].r) / 2) return false;
-    }
+    if (!ownSide(t, p, q, near)) return false;
     return free(t, p, q, x, z, near, size, walls, 1);
   };
   for (let i = 0; i < TRIES && spots.length < PLACES; i++) {

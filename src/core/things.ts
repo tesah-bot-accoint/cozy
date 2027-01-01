@@ -104,12 +104,15 @@ export function standing(doc: Doc, near?: (x: number, z: number, r: number) => r
 /** How big a thing is, 1 being full size, and whether it has a roof over it. Trees and bushes next to a wall stay small enough not to touch it. */
 export interface Stature { readonly size: number; readonly indoors: boolean }
 /** Walls further from a tree than this do not matter to it. */
-export const SPREAD = HALF + 1.3;
+export const SPREAD = HALF + 2.4;
+/** Trees keep this far from the middle of a wall, so that there is room for the eaves, also at corners. Smaller ones fit under them. */
+const CLEAR = HALF + 0.6, UNDER = 0.68;
 export function stature({ id, kind, x, z }: Thing, walls: readonly { ax: number; az: number; bx: number; bz: number }[], indoors: boolean): Stature {
   if (!GREENS.includes(kind)) return { size: 1, indoors };
   let d = SPREAD;
   for (const s of walls) d = Math.min(d, Math.sqrt(distSeg2(x, z, s.ax, s.az, s.bx, s.bz)));
-  return { size: Math.min(0.85 + 0.25 * hash(id, 92), (d - HALF + 0.02) / THINGS[kind].crown), indoors };
+  const { crown } = THINGS[kind], beside = (d - HALF + 0.02) / crown;
+  return { size: Math.min(0.85 + 0.25 * hash(id, 92), kind === 'tree' ? Math.max(Math.min(beside, UNDER), (d - CLEAR) / crown) : beside), indoors };
 }
 
 /** The first thing on a line of sight from o in direction d, and how far along it is. */
