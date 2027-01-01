@@ -334,6 +334,8 @@ Review 50 of the hills: 500 drags ended in every way left the camera and pointer
 ### 16. A much larger area
 Round 1: 100 m each way instead of 38, and the arrow keys travel over it. Old meadows grow exactly as before (60,940 plants compared). Choice: rivers and the sea begin at the edge of the land, as one can build everywhere inside. Trying water inside broke the rule that all building land is dry.
 Round 2: the older browser tests with moving people were too slow: the ground and grass took twice as many triangles. The ground is drawn in squares now, and those out of sight are skipped; grass ends at 58 m. A frame takes as long as on the small board.
+Review 51: the land ended in the air above deep country in 219 of 744 places, with sky showing below. Cause: its bank was always 4 m deep. Tried first: letting river beds begin further out, which hid rivers that should be seen (an older test caught it). Now the rim goes down to whatever lies outside, grass at the top and rock below. Also fixed: a wall being drawn stood still while the arrow keys travelled, unless the mouse moved too; dragging the picture against the edge zoomed and tilted it; a far hillside could fill the view from right outside; arrow keys kept travelling behind the map; the thin line between land and rim.
+Accepted: hills of old villages differ by up to 0.75 m from the small board's, because mountainsides have to be gentler over a larger area. What is built and what grows is the same.
 
 ## Tests made for the small board (left for you)
 Three older tests have the size of the small board in their numbers and fail on the larger one:

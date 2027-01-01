@@ -5,8 +5,8 @@ import { meadow } from '../src/core/plants.ts';
 import { addThing } from '../src/core/things.ts';
 import { World } from '../src/core/world.ts';
 import { scenery } from '../src/core/scenery.ts';
-import { HOME } from '../src/core/land.ts';
-import { Ground } from '../src/core/ground.ts';
+import { HOME, REGIONS, spotIn, type RegionKind } from '../src/core/land.ts';
+import { Ground, natural } from '../src/core/ground.ts';
 import type { Pt } from '../src/core/doc.ts';
 import { dragWall } from '../src/core/move.ts';
 import { strokeToPath } from '../src/core/stroke.ts';
@@ -46,5 +46,17 @@ describe('a much larger area', () => {
     const far = strokeToPath(Array.from({ length: 51 }, (_, i): Pt => [i * 100, 0]), emptyDoc(1))!;
     for (const [x, z] of far.pts) expect(Math.hypot(x, z)).toBeLessThanOrEqual(WORLD_RADIUS + 1e-6);
     const rim = addWall(emptyDoc(7), [[WORLD_RADIUS, 0], [WORLD_RADIUS - 8, 0]], false); expect(dragWall(rim, 1, 0, 3, 0)).toBe(rim);
+  });
+  // Problem found in the fifty-first review.
+  it('no hill outside stands between the village and someone who looks at its edge from far outside', () => {
+    for (const k of Object.keys(REGIONS) as RegionKind[]) {
+      const p = spotIn(k), s = scenery(p), high = natural(p); let most = -Infinity;
+      for (let i = 0; i < 90; i++) {
+        const c = Math.cos(i / 14.324), q = Math.sin(i / 14.324), from = high(c * 100, q * 100) + 0.8;
+        // Zoomed right out, 130 m away and low.
+        for (let d = 12; d <= 130; d += 4) most = Math.max(most, s.at(c * (100 + d), q * (100 + d)) - (from + d / Math.tan(1.4)));
+      }
+      expect(most, k).toBeLessThan(0);
+    }
   });
 });

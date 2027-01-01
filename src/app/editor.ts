@@ -37,7 +37,7 @@ function ballAround(roof: { surface: { v: Float32Array } }): [number, number, nu
   }
   return b;
 }
-interface Gesture { /** A roof kept something from being put down. */ roofed?: boolean; /** The scene with the thing that is moved at the last spot in sight. */ seen?: Doc; id: number; x: number; y: number; moved: boolean; base: Doc; /** Everywhere the pointer went. */ stroke: Sample[]; /** Where it went down on a wall. */ hit: Hit | null;
+interface Gesture { /** Where the pointer was last. */ at?: PointerEvent; /** How far the picture went along under the pointer, on the screen: while the camera travels, the stroke goes on beyond the window. */ shift?: [number, number]; /** A roof kept something from being put down. */ roofed?: boolean; /** The scene with the thing that is moved at the last spot in sight. */ seen?: Doc; id: number; x: number; y: number; moved: boolean; base: Doc; /** Everywhere the pointer went. */ stroke: Sample[]; /** Where it went down on a wall. */ hit: Hit | null;
   /** Has the pointer left the wall it started on? */ away: boolean;
   /** The wall the pointer is in front of now, if any. */ over: Hit | null;
   grab: Pt | null; last: Pt | null; /** The road it went down on, where no wall is. */ lane: { id: number; s: number } | null; /** Or the lamp, tree and so on, with where it stood and at what height it was touched. */ thing: { id: number; x: number; z: number; y: number } | null }
@@ -94,6 +94,7 @@ export class Editor {
   }
   /** Called every frame: carry on with whatever is left of the last edit. */
   tick() {
+    if (this.held.size && this.g?.at) this.move(this.g.at, true);
     if (this.unfinished) {
       const t = performance.now();
       this.unfinished = !this.world.run(SLICE);
@@ -134,7 +135,7 @@ export class Editor {
   setEvening(on = !this.view.evening) { this.view.evening = on; this.onChange(); }
   toggleTips = () => {};
   showMap = () => {};
-  openMap() { this.cancel(); this.showMap(); }
+  openMap() { this.cancel(); this.rest(); this.showMap(); }
   /** Move the village to another place in the land, with all there is in it. */
   goTo(to: Pt | RegionKind) {
     const place = typeof to === 'string' ? spotIn(to) : settle(...to), [x, z] = placeOf(this.doc), there = REGIONS[regionOf({ ...this.doc, place })].where;
@@ -284,13 +285,13 @@ export class Editor {
   /** The ground as the pointer feels it. It stays as it was while someone draws, whatever is levelled meanwhile. */
   private aim: Ground | null = null;
   private get ground(): Ground { return this.aim ?? this.view.ground; }
-  private move(e: PointerEvent) {
+  private move(e: PointerEvent, still = false) {
     const g = this.g;
     if (!g || e.pointerId !== g.id) return;
     if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < (isThing(this.tool) || (this.tool === 'build' && g.hit) ? SHAKY_CLICK : CLICK)) return;
-    g.moved = true;
+    g.moved = true; g.at = e;
     if (this.tool === 'build' || isLane(this.tool) || isThing(this.tool)) {
-      const list = e.getCoalescedEvents?.() ?? [];
+      const list = still ? [] : e.getCoalescedEvents?.() ?? [];
       for (const q of list.length ? list : [e]) this.sketch(g, q);
     } else if (this.tool === 'move' && (g.hit || g.lane || g.thing)) g.last = this.view.onPlane(e.clientX, e.clientY, g.thing?.y ?? g.hit?.y ?? 0, this.ground);
     else return;
@@ -309,7 +310,14 @@ export class Editor {
     g.over = isLane(this.tool) || isThing(this.tool) ? null : this.pick(e.clientX, e.clientY, g.base.nextId);
     if (!g.away) { if (g.over && g.over.wall === g.hit!.wall) return; g.away = true; }
     const l = g.stroke[g.stroke.length - 1];
-    if (l.sx !== e.clientX || l.sy !== e.clientY) g.stroke.push(this.sample(e));
+    const s = this.sample(e);
+    // The pointer also gets on when it is still and the arrow keys lead the camera on. Then what it was over last lies elsewhere in the window. That the camera goes up and down with the hills does not count: no hand did that.
+    if (l.o.some((v, i) => Math.abs(v - s.o[i]) > 1e-6)) {
+      const p = this.ground.meet(l.o, l.d); g.shift ??= [0, 0];
+      if (p !== null) { const x = l.o[0] + l.d[0] * p, z = l.o[2] + l.d[2] * p, [u, v] = this.view.toScreen(x, this.ground.at(x, z) - this.view.ground.at(x, z) + s.o[1] - l.o[1], z); g.shift = [l.sx - u, l.sy - v]; }
+    }
+    if (g.shift) { s.sx += g.shift[0]; s.sy += g.shift[1]; }
+    if (Math.hypot(l.sx - s.sx, l.sy - s.sy) > (g.shift ? 0.5 : 0)) g.stroke.push(s);
   }
 
   /** The doc as it would be if the gesture ended now. */
@@ -368,6 +376,8 @@ export class Editor {
     if (document.querySelector('dialog[open]')) return;
     // Keyboards without Latin letters: go by where the key is.
     const k = /^[^\0-\x7f]$/.test(e.key) && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
+    // A Mac does not tell when other keys are let go while this one is down.
+    if (k === 'meta') this.rest();
     if (e.ctrlKey || e.metaKey) {
       if (k === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); }
       if (k === 'y') { e.preventDefault(); this.redo(); }

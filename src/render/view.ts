@@ -136,7 +136,8 @@ export class View {
     this.controls.screenSpacePanning = false;
     this.controls.addEventListener('change', () => {
       const t = this.controls.target, r = Math.hypot(t.x, t.z);
-      if (r > WORLD_RADIUS) { t.x *= WORLD_RADIUS / r; t.z *= WORLD_RADIUS / r; }
+      // At the edge the camera stops together with the spot it looks at.
+      if (r > WORLD_RADIUS) { const k = WORLD_RADIUS / r - 1, c = this.camera.position; c.x += t.x * k; c.z += t.z * k; t.x += t.x * k; t.z += t.z * k; }
       // Whoever turns or zooms in the middle of a drag goes on from what they see.
       this.eye = null; this.pushed = 0;
       this.follow();
@@ -168,6 +169,8 @@ export class View {
       tri.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2);
     }
     const lies = new THREE.Float32BufferAttribute(at, 3), up = new THREE.Float32BufferAttribute(at.map((_, i) => +(i % 3 === 1)), 3);
+    // Seen from below as well: from outside one looks at the rim under its edge.
+    this.felt.side = THREE.DoubleSide;
     this.felt.onBeforeCompile = (s, r) => {
       before.call(this.felt, s, r);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLie;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLie = position.xz;');
@@ -180,10 +183,7 @@ export class View {
       shape.boundingSphere = new THREE.Sphere(new THREE.Vector3(lie((p % 1000) * PART) + half, 0, lie(Math.floor(p / 1000) * PART) + half), half * 1.5 + HIGH);
       const felt = onGround(new THREE.Mesh(shape, this.felt)); felt.receiveShadow = true; felt.frustumCulled = true; this.scene.add(felt);
     }
-    // Its edge is a grassy bank, down to the land outside.
-    const green = lifted(new THREE.MeshStandardMaterial({ roughness: 1 }), 'ground'); green.color = this.felt.color;
-    const bank = onGround(new THREE.Mesh(new THREE.CylinderGeometry(R - 0.02, R + 1.2, 4, 540, 1, true).translate(0, -2.01, 0), green)); bank.receiveShadow = true;
-    this.scene.add(bank, this.land.group);
+    this.scene.add(this.land.group);
   }
 
   /** The camera rides over the hills, and stays above them. */

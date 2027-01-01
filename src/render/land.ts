@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import type { Pt } from '../core/doc.ts';
 import { REGIONS, type RegionKind } from '../core/land.ts';
 import { WORLD_RADIUS } from '../core/constants.ts';
-import type { Ground } from '../core/ground.ts';
+import { BOARD, natural, type Ground } from '../core/ground.ts';
+import { lifted, onGround } from './lift.ts';
 import { scenery, triangles, type GrowthKind, type Scenery } from '../core/scenery.ts';
 import { hash } from '../core/rng.ts';
 import { facets, parts, type Part } from './shapes.ts';
@@ -38,6 +39,9 @@ transformed *= smoothstep(uGaze - 6., uGaze + 4., -foot.z);`);
 /** From the edge of the board the land goes back to what it was over this many metres. */
 const EDGE = WORLD_RADIUS + 1, FADE = 20;
 const soil = new THREE.MeshLambertMaterial({ vertexColors: true });
+/** The rim of the land goes straight down to the country or the water outside, however deep that lies: grass at the top, rock below. */
+const RIM = 720, DOWN = [[-0.6, 0], [-0.02, 0], [0.5, 0.25], [0.8, 0.6], [1.2, 1]] as const;
+const rock = lifted(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), 'ground');
 const sea = new THREE.MeshStandardMaterial({ color: '#6fa9c6', roughness: 0.28, metalness: 0 });
 
 export class Landscape {
@@ -73,6 +77,22 @@ export class Landscape {
   height(x: number, z: number): number { return this.scene ? this.scene.at(x, z) + this.more(x, z) : 0; }
   /** Look on from this far away from the middle of the picture. */
   look(far: number) { gaze.value = far; }
+  private rim(s: Scenery, high: (x: number, z: number) => number, felt: string): THREE.Mesh {
+    const pos: number[] = [], tint: number[] = [], tri: number[] = [], n = DOWN.length, green = new THREE.Color(felt), stone = new THREE.Color('#8d857c'), c = new THREE.Color();
+    for (let i = 0; i <= RIM; i++) {
+      const a = (i / RIM) * 2 * Math.PI, x = Math.cos(a), z = Math.sin(a); let low = Infinity;
+      for (const r of [BOARD, BOARD + 1.2, BOARD + 2.5]) low = Math.min(low, Math.max(s.water, s.at(x * r, z * r)));
+      // Houses near the rim raise it, and then it must still reach down.
+      const deep = Math.max(4, high(x * BOARD, z * BOARD) - low + 4);
+      DOWN.forEach(([out, t], k) => {
+        const r = BOARD + out, y = -0.03 - deep * t, h = hash(i % RIM, k, 41); pos.push(x * r, y, z * r);
+        c.copy(green).lerp(stone, Math.max(0, Math.min(0.9, (-y - 1.2) / 2.5))).multiplyScalar(k > 1 ? 0.86 + 0.2 * h : 1).toArray(tint, tint.length);
+        if (i < RIM && k + 1 < n) { const q = i * n + k; tri.push(q, q + n, q + 1, q + 1, q + n, q + n + 1); }
+      });
+    }
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => +(i % 3 === 1)), 3)).setAttribute('color', new THREE.Float32BufferAttribute(tint, 3)).setIndex(tri);
+    const m = onGround(new THREE.Mesh(g, rock)); m.receiveShadow = true; m.userData.rim = true; return m;
+  }
   /** Returns whether anything changed. */
   show(place: Pt, region: RegionKind): boolean {
     if (this.at === place.join()) return false;
@@ -84,6 +104,7 @@ export class Landscape {
     for (let i = 0; i < x.length; i++) { pos[i * 3] = x[i]; pos[i * 3 + 1] = y[i]; pos[i * 3 + 2] = z[i]; c.setRGB(color[i * 3], color[i * 3 + 1], color[i * 3 + 2], THREE.SRGBColorSpace).toArray(tint, i * 3); }
     const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)).setAttribute('color', new THREE.BufferAttribute(tint, 3)).setIndex(triangles());
     g.computeVertexNormals(); add(new THREE.Mesh(g, soil));
+    add(this.rim(s, natural(place), REGIONS[region].felt));
     const sets = new Map<THREE.BufferGeometry, typeof s.growth>();
     for (const t of s.growth) { const [plain, white] = SHAPES[t.kind], k = t.snowy && white ? white : plain, l = sets.get(k); if (l) l.push(t); else sets.set(k, [t]); }
     const m = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);

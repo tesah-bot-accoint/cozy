@@ -22,8 +22,8 @@ export interface Scenery {
 
 const clamp = (t: number) => Math.max(0, Math.min(1, t)), step = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const EDGE = WORLD_RADIUS + 2;
-/** Land near the board stays below the line along which someone looks at it from outside. */
-const cap = (r: number) => (r < EDGE + 86 ? 0.07 * Math.max(0, r - EDGE - 6) : 5.5 + (r - EDGE - 86) * 1.1);
+/** Land near the board stays below the line along which someone looks at it from outside, as far away as the camera gets (130 m from the edge). Soon after that it is as high as on the map. */
+const cap = (r: number) => { const d = r - EDGE; return d < 86 ? 0.07 * Math.max(0, d - 6) : d < 130 ? 5.6 + (d - 86) * 0.2 : 14.4 + (d - 130) * 2.9; };
 const FLAT = -0.3;
 
 const rgb = (s: string) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255);
