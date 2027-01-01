@@ -323,10 +323,10 @@ The longer bar lay over the top buttons on a low sideways phone: two columns the
 The Lift roofs button takes all roofs off for a look and for building inside. From a low camera, ends that look joined now are joined (`low-camera.test.ts`). Joints no longer break into dots and stones no longer look mottled from afar.
 Lift roofs first stood in the bottom bar; that covered ground to build on and a wall test failed, so it moved to the top bar.
 
-## Tests that seem wrong (left for you)
-`tests/app23.breaker.test.ts`, "a shallow lean-to comes along when the house wall it stands against moves": fails. I wrote it in round 29 to count rooms, and the count is not what matters. The flattest lean-tos start with 3 or 4 rooms, as the slivers at their ends count too, and when the house wall moves 0.8 m out it passes over them. "the ends of a shallow lean-to stay on the wall that moves, and the ground between stays covered" checks the same fault by the walls and the roof, and passes. If you agree, the first one can be deleted.
+## Tests that were wrong (corrected because you asked)
+`tests/app23.breaker.test.ts`, "a shallow lean-to comes along when the house wall it stands against moves" wanted exactly two rooms every time. Pushed 0.8 m out, the house wall pinches a shallow lean-to into pockets or passes over it, and the flattest ones have slivers at their ends from the start. It still wants exactly two rooms wherever there is room, and now also that the ground in between is indoors. With the old fault put back it fails.
 
-`e2e/save.spec.ts`, "a wall being drawn in one window survives an edit that arrives from another": fails. I wrote it in round 19 with a wrong count. While the mouse is down it expects the wall being drawn to be counted already, but a wall only enters the scene when the mouse is released. So it can only pass if the app counts unfinished walls. By your rule I left it as it is. "a drag under way goes on when an edit arrives from another window" checks the same thing with the right count, and passes. If you agree, the first one can be deleted.
+`e2e/save.spec.ts`, "a wall being drawn in one window survives an edit that arrives from another" counted the wall being drawn before the mouse let go. It counts one less while the mouse is down; the counts after that are as they were. With the drag cancelled by what arrives it fails.
 
 ## Next
 Review 32, then features 7 to 11 one at a time, then the fresh-copy check twice in a row.
