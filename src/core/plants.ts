@@ -72,6 +72,12 @@ export function growGround(g: Ground, f: Field, up: Uint8Array, t: number): bool
   const doors = g.openings.filter((o) => o.kind === 'door' && Math.abs(o.x - mx) < TILE / 2 + 2.2 && Math.abs(o.z - mz) < TILE / 2 + 2.2);
   const taken = g.taken(t);
   let changed = false;
+  // With nothing near, all of the tile is indoors or all of it is not.
+  if (!segs.length && !doors.length && !taken) {
+    const ok = +!g.enclosed(mx, mz);
+    for (let k = f.start[t]; k < f.start[t + 1]; k++) if (up[k] !== ok) { up[k] = ok; changed = true; }
+    return changed;
+  }
   for (let k = f.start[t]; k < f.start[t + 1]; k++) {
     const x = f.x[k], z = f.z[k];
     let ok = !g.enclosed(x, z) && clear(segs, x, z, d) && !taken?.(x, z, f.r + 0.01);
