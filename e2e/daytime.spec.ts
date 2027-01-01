@@ -105,6 +105,27 @@ test('the sun stays under a finger that holds it, and goes on when let go', asyn
   const t = await time(page); await expect.poll(() => time(page), { timeout: 20000 }).toBeGreaterThan(t);
 });
 
+// Problems found in the fortieth review.
+test('only the press that took hold of the sun holds it', async ({ page }) => {
+  await open(page, '', true);
+  const fire = (on: string, type: string, o: Record<string, string | number | boolean>) => page.evaluate(([on, type, o]) => document.querySelector(on)!.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, ...o })), [on, type, o] as const);
+  const runs = async () => { const t = await time(page); await page.waitForTimeout(1500); return (await time(page)) !== t; };
+  // The menu of the right button swallows the release.
+  await fire('#time', 'pointerdown', { pointerId: 1, button: 2, buttons: 2, isPrimary: true, pointerType: 'mouse' }); expect(await runs()).toBe(true);
+  expect(await page.evaluate(() => document.querySelector('#time')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))).toBe(false);
+  const one = { pointerId: 11, button: 0, buttons: 1, isPrimary: true, pointerType: 'touch' }, two = { ...one, pointerId: 12, isPrimary: false };
+  await fire('#time', 'pointerdown', one); expect(await runs()).toBe(false);
+  await fire('#hint', 'pointerdown', two); await fire('#hint', 'pointerup', { ...two, buttons: 0 }); expect(await runs()).toBe(false);
+  await fire('#time', 'pointerup', { ...one, buttons: 0 }); expect(await runs()).toBe(true);
+  // Should a release ever get lost, moving without a button lets go.
+  await fire('#time', 'pointerdown', { ...one, pointerId: 1, pointerType: 'mouse' }); await fire('#view', 'pointermove', { pointerId: 1, buttons: 0, isPrimary: true, pointerType: 'mouse' }); expect(await runs()).toBe(true);
+});
+test('the hold button offers to hold while Evening hurries, also if the clock was held', async ({ page }) => {
+  await open(page, '', true); await page.click('#hold'); await page.evaluate(() => window.cozy.editor.setEvening());
+  await expect(page.locator('#hold')).toHaveAttribute('data-run', 'true'); await expect(page.locator('#hold')).toHaveAttribute('data-run', 'false', { timeout: 30000 });
+  const t = await time(page); await page.waitForTimeout(800); expect(await time(page)).toBe(t); expect(t).toBeCloseTo(0.82, 5);
+});
+
 for (const [width, height] of [[1000, 700], [740, 360], [667, 375], [568, 320], [844, 390], [390, 844], [360, 640], [320, 568], [768, 1024], [1280, 720]]) {
   test(`the clock is clear of everything at ${width} by ${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height }); await open(page); await page.screenshot({ path: `test-results/clock-${width}.png` });

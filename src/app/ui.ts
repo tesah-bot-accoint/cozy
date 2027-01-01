@@ -59,8 +59,14 @@ export function buildUi(editor: Editor, storage: Storage) {
   time.type = 'range'; time.id = 'time'; time.min = '0'; time.max = '999'; time.step = '1'; time.title = 'Time of day: slide to sunrise, day, sunset or night'; time.setAttribute('aria-label', 'Time of day');
   time.addEventListener('input', () => { editor.view.time = +time.value / 1000; });
   // After a drag the shortcuts work again. Those who came with the keyboard stay on the slider.
-  time.addEventListener('pointerdown', () => { editor.view.rest(); editor.view.grabbed = true; });
-  for (const end of ['pointerup', 'pointercancel', 'blur']) addEventListener(end, () => { if (editor.view.grabbed) { editor.view.grabbed = false; time.blur(); } });
+  // Only the press that took hold of the sun can let go of it. A menu would swallow the release, so there is none.
+  let holder: number | null = null;
+  const letGo = () => { if (holder !== null) { holder = null; editor.view.grabbed = false; time.blur(); } };
+  time.addEventListener('contextmenu', (e) => e.preventDefault());
+  time.addEventListener('pointerdown', (e) => { if (e.button === 0 && holder === null) { holder = e.pointerId; editor.view.rest(); editor.view.grabbed = true; } });
+  for (const end of ['pointerup', 'pointercancel'] as const) addEventListener(end, (e) => { if (e.pointerId === holder) letGo(); }, true);
+  addEventListener('pointermove', (e) => { if (e.pointerId === holder && !e.buttons) letGo(); }, true);
+  addEventListener('blur', letGo);
   time.addEventListener('keydown', (e) => {
     const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
     if (way) { e.preventDefault(); editor.view.time = Math.max(0, Math.min(999, +time.value + 10 * way)) / 1000; }
@@ -68,7 +74,7 @@ export function buildUi(editor: Editor, storage: Storage) {
   clock.append(time);
   const NAMES = { sunrise: 'Sunrise', day: 'Day', sunset: 'Sunset', night: 'Night' };
   editor.view.onClock = () => {
-    const v = editor.view, at = String(Math.min(999, Math.floor(v.time * 1000 + 1e-6))), run = v.running;
+    const v = editor.view, at = String(Math.min(999, Math.floor(v.time * 1000 + 1e-6))), run = v.running || v.hurrying;
     if (time.value !== at) time.value = at;
     time.setAttribute('aria-valuetext', NAMES[part(v.time)[0]]);
     if (hold.dataset.run !== String(run)) { hold.dataset.run = String(run); hold.title = run ? 'Hold the time of day (C)' : 'Let time go by (C)'; hold.setAttribute('aria-label', hold.title); }

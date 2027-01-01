@@ -15,7 +15,7 @@ Read this first, then continue from the first feature that is not DONE.
 | 9 | More vegetation: trees, bushes, flower beds (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/greens.test.ts`, `tests/things.test.ts`, `e2e/greens.spec.ts` |
 | 10 | Animals (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
 | 11 | People (asked for) | DONE (review 37 found nothing in normal play) | 6 | the same as 10 |
-| 12 | Sunrise and sunset (asked for) | review 39's finding fixed, in review 40 | 4 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
+| 12 | Sunrise and sunset (asked for) | review 40's findings fixed, in review 41 | 5 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -342,6 +342,7 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 Looked at other games first: days of 14 to 30 minutes, sunsets from under a minute, and in building toys a time the player chooses. Round 1: the light of a day as a pure function of the time, a sky, a slider and a button to hold the clock. Round 2: the board was too dark at sunset, the slider's colours were off by half a knob, and the sun never came into view. Fixed. In `e2e/greens.spec.ts` one tree was planted where the slider now is; that click moved, the checks are the same.
 Review 38 found three faults, all in the controls, now tested in `e2e/daytime.spec.ts`: the slider lost the keyboard after every key, it fell back by one on a third of its values, and the hold button did not stop the clock while Evening hurried. Light, shadows, lamps, saves and undo held up, and a day measured 600 seconds.
 Review 39 played a whole day and found one small fault: taking hold of the sun while Evening hurried did not stop it. Now the sun stays where it is held. Late dusk was also a little darker than night; it is brighter now.
+Review 40 found that this fix had let any button or finger take and release the sun: a right-click left the clock stuck, because its menu swallows the release, and a second finger let go for the first. Only the press that took hold counts now, and the slider has no menu. Checked with real mouse events as well. The hold button also says what it does during a hurry.
 
 ## Choices made
 - A day lasts ten minutes: sunrise 1.5, day 5, sunset 1.5, night 2. It begins three minutes before sunset, goes by on its own, and can be held. By day and at night the light stands still, which is steady to build by and costs nothing to draw.
