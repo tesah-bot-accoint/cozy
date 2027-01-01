@@ -6,7 +6,7 @@ import { GRID_HALF, HALF, TILE } from './constants.ts';
 import { distSeg2, inRing, len } from './geom.ts';
 
 export interface SegLike { uid: number; /** Which wall, and which piece of it. */ w: number; i: number; ax: number; az: number; bx: number; bz: number }
-export interface Loop { readonly pts: readonly (readonly [number, number])[]; readonly closed: boolean }
+export interface Loop { readonly id?: number; readonly pts: readonly (readonly [number, number])[]; readonly closed: boolean }
 export interface Room { id: number; /** Inside plus the walls around it, flat ring. */ outline: number[]; /** Just the floor. */ floor: number[]; /** The outline before it was cut back to the walls, if it was. */ raw?: number[]; trim?: (others: SegLike[]) => Cut; /** The outline without corners that reach past the walls. */ snug?: () => number[]; /** Other tiles whose walls it depends on. */ needs?: Set<number> }
 
 const N = 50, CELL = TILE / N;
@@ -327,7 +327,7 @@ export class Rooms {
       if (m.length === 1 && this.raster[m[0][0]].size[m[0][1]] < MIN_CELLS) { continue; }
       let known = this.byMembers.get(key);
       if (known && (changed.some((s) => known!.walls.has(s.w)) || touched(m.map(([t, l]) => this.reach(t, l)), SEAL + 0.6) || known.rooms.some((r) => r.raw && touched([boxOf(r.raw)], 0.1)))) known = undefined;
-      if (!known) { const walls = new Set<number>(); known = { rooms: yield* this.measure(m, near, seenWalls, walls), walls }; yield; }
+      if (!known) { const by = new Set<number>(); known = { rooms: yield* this.measure(m, near, seenWalls, by, walls), walls: by }; yield; }
       seen.set(key, known);
       const { rooms } = known;
       if (!rooms.length) continue;
@@ -339,7 +339,7 @@ export class Rooms {
     const add = (n: Nook) => { if (!list.includes(n.room) && n.spots.some(([x, z]) => !list.some((r, k) => inBox(boxes[k], x, z) && inRing(r.outline, x, z)))) { list.push(n.room); boxes.push(boxOf(n.room.outline)); } };
     for (const w of walls) for (const n of this.nooks(w)) add(n);
     const scans = new Map<string, Scan>();
-    list.push(...(yield* this.gaps(near, list, roomOf, changed, scans)));
+    list.push(...(yield* this.gaps(near, list, roomOf, changed, scans, walls)));
     list.push(...(yield* this.strips(near, list, roomOf, changed, scans)));
     // Remembered only now: an update can be dropped half way.
     this.scans = scans;
@@ -376,7 +376,7 @@ export class Rooms {
     return other;
   }
 
-  private *measure(m: [number, number][], near: (t: number) => SegLike[], seenWalls: Map<string, Room[]>, by: Set<number>): Generator<void, Room[]> {
+  private *measure(m: [number, number][], near: (t: number) => SegLike[], seenWalls: Map<string, Room[]>, by: Set<number>, walls: readonly Loop[]): Generator<void, Room[]> {
     const mine = new Set(m.map(([t, l]) => this.base[t] + l)), all = new Map<number, SegLike>();
     for (const t of new Set(m.map((q) => q[0]))) for (const s of near(t)) all.set(s.uid, s); // only walls whose changes would send us back here
     const around: SegLike[] = [];
@@ -401,7 +401,7 @@ export class Rooms {
       used = more;
       for (const s of used) by.add(s.w);
     }
-    if (!room.raw) return [room];
+    if (!room.raw) return [this.withTips(room, by, at, walls)];
     // Each of the next parts can take a while in a big room.
     yield;
     // Its roof had to be cut back to the walls it knows. Tell it about others that stand there.
@@ -421,7 +421,18 @@ export class Rooms {
     let full = (seenWalls.get(key) ?? this.byWalls.get(key))?.[0];
     if (!full) { yield; full = trimmed({ ...room, id: this.nextId++ }, more); }
     seenWalls.set(key, [full]);
-    return [full];
+    return [this.withTips(full, by, at, walls)];
+  }
+
+  private tipped = new WeakMap<Room, { walls: Loop[]; room: Room }>();
+  /** A room with its narrow ends. Going by the walls around it in full, as only parts of them lie beside the floor. */
+  private withTips(room: Room, by: Set<number>, at: [number, number], all: readonly Loop[], R = SEAL): Room {
+    const walls = all.filter((w) => by.has(w.id!)), old = this.tipped.get(room);
+    if (old && old.walls.length === walls.length && old.walls.every((w, i) => w === walls[i])) return old.room;
+    const more = tips(walls.map((w) => toPath((w.closed ? [...w.pts, w.pts[0]] : w.pts).flat())), at, toPath(room.floor), R);
+    const out = more.length ? { ...pointed(room, more), id: this.nextId++ } : room;
+    this.tipped.set(room, { walls, room: out });
+    return out;
   }
 
   private scans = new Map<string, Scan>();
@@ -498,7 +509,7 @@ export class Rooms {
   }
 
   /** Ground that walls and the rooms found so far close in between them, too narrow for the grid: the arm of a house, a slot between two walls. */
-  private *gaps(near: (t: number) => SegLike[], rooms: Room[], roofOf: Int32Array, changed: SegLike[], scans: Map<string, Scan>): Generator<void, Room[]> {
+  private *gaps(near: (t: number) => SegLike[], rooms: Room[], roofOf: Int32Array, changed: SegLike[], scans: Map<string, Scan>, walls: readonly Loop[]): Generator<void, Room[]> {
     const out: Room[] = []; // The rooms, and what was looked at so far, by tile.
     const there: number[][] = [], done: Scan[][] = [], at = (v: number) => Math.max(0, Math.min(NT - 1, Math.floor((v + GRID_HALF) / TILE)));
     const put = <T>(by: T[][], b: Box, v: T) => { for (let i = at(b.x0); i <= at(b.x1); i++) for (let j = at(b.z0); j <= at(b.z1); j++) (by[i * NT + j] ??= []).push(v); };
@@ -520,7 +531,7 @@ export class Rooms {
           const back = s.shut && toPath(s.rings[0]).reverse(), got = back && -area(back) > MIN_GAP && around(chain(s.walls), [back], [x, z], THIN, MIN_GAP);
           s.room = got ? { id: this.nextId++, ...trimmed(got) } : null;
         }
-        if (s.room) out.push(s.room);
+        if (s.room) out.push(this.withTips(s.room, new Set(s.segs.map((q) => q.w)), [x, z], walls, THIN));
       }
     }
     return out;
@@ -694,7 +705,7 @@ export class Rooms {
       }
       const at = spots[0];
       const found = at && around(lines, rings, at, R);
-      if (found) got.push({ spots, room: { id: this.nextId++, ...trimmed(found) } });
+      if (found) got.push({ spots, room: { id: this.nextId++, ...pointed(trimmed(found), tips(lines, at, toPath(found.floor), R)) } });
     }
     return got;
   }
@@ -752,6 +763,49 @@ function chain(segs: SegLike[]): Paths {
 
 type Traced = { outline: number[]; floor: number[]; raw?: number[]; trim?: (others: SegLike[]) => Cut; snug?: () => number[] };
 const trace = (segs: SegLike[], at: [number, number], R: number) => { const lines = chain(segs); return around(lines, buffer(lines, R, 0.02), at, R); };
+/** The same outlines with these narrow ends added. */
+function pointed<T extends { outline: number[]; raw?: number[]; snug?: () => number[] }>(r: T, more: Paths): T {
+  if (!more.length) return r;
+  const grow = (f: number[]) => fromPath(boolean(ctUnion, [toPath(f), ...more], []).sort((a, b) => area(b) - area(a))[0]), { snug } = r;
+  return { ...r, outline: grow(r.outline), raw: r.raw && grow(r.raw), snug: snug && (() => grow(snug())) };
+}
+
+/** Corners sharper than about 31 degrees: so narrow that well before the tip there is only wall. */
+function spikes(lines: Paths): Path {
+  const at = new Map<string, { p: Path[number]; to: [number, number][] }>(), out: Path = [];
+  const put = (p: Path[number], q: Path[number]) => {
+    const l = len(q.X - p.X, q.Y - p.Y), key = `${p.X},${p.Y}`;
+    if (!l) return;
+    let e = at.get(key); if (!e) at.set(key, (e = { p, to: [] }));
+    e.to.push([(q.X - p.X) / l, (q.Y - p.Y) / l]);
+  };
+  for (const l of lines) for (let i = 1; i < l.length; i++) { put(l[i - 1], l[i]); put(l[i], l[i - 1]); }
+  for (const { p, to } of at.values()) if (to.some((u, i) => to.some((v, j) => j < i && u[0] * v[0] + u[1] * v[1] > 0.857))) out.push(p);
+  return out;
+}
+/** Are there two stretches of wall on top of each other, or nearly, at this spot? */
+function doubled(lines: Paths, x: number, y: number): boolean {
+  let n = 0;
+  for (const l of lines) for (let i = 1, on = false; i < l.length; i++) { const now = distSeg2(x, y, l[i - 1].X, l[i - 1].Y, l[i].X, l[i].Y) < (0.08 * SCALE) ** 2; if (now && !on) n++; on = now; }
+  return n > 1;
+}
+/** The narrow ends of the room around this spot that lead into such corners, walls included. Going by the floor alone, they would be missed. */
+function tips(lines: Paths, at: [number, number], hole: Path, R: number): Paths {
+  const ends = spikes(lines);
+  if (!ends.length) return [];
+  const fine = 0.004, back = ringAround(buffer(lines, fine, 0.002), -1, MIN_AREA, at[0], at[1]);
+  // With a slit somewhere the ground is not closed in.
+  if (!back) return [];
+  const narrow = boolean(ctDifference, [back.slice().reverse()], offset([hole], R * 1.05, jtMiter, 1.5)).filter((q) => area(q) > 1e-4), out: Paths = [];
+  for (const q of narrow) for (const e of ends) {
+    let d = 2.5 * SCALE, near: Path[number] | null = null;
+    for (const p of q) { const l = len(p.X - e.X, p.Y - e.Y); if (l < d) { d = l; near = p; } }
+    // Even lines this thin meet before the very tip, and the two sides may cross there. But they must run on side by side all the way.
+    if (near && d > 0.3 * SCALE) for (let k = 0.2 * SCALE; near && k < d; k += 0.2 * SCALE) if (!doubled(lines, e.X + ((near.X - e.X) * k) / d, e.Y + ((near.Y - e.Y) * k) / d)) near = null;
+    if (near) out.push(...offset([q], SEAL + fine, jtMiter, 1.5), ...(d > 1 ? buffer([[near, e]], SEAL, 0.01) : []));
+  }
+  return out;
+}
 
 /** The hole at this spot in walls of half thickness R along these lines. */
 function around(lines: Paths, walls: Paths, at: [number, number], R: number, minArea = MIN_AREA): Traced | null {

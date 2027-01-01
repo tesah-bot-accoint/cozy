@@ -87,3 +87,9 @@ test('frames fill their holes, so no light gets in beside them', async ({ page }
   expect(holes).toHaveLength(2);
   for (const h of holes) for (const more of h) expect(more).toBeGreaterThanOrEqual(0);
 });
+test('a second click between two doors takes away the one the first click made', async ({ page }) => {
+  await open(page); await draw(page, [[-4, 0], [4, 0]]);
+  const ids = () => page.evaluate(() => window.cozy.editor.doc.openings.map((o) => o.id)), [a, ...spots] = await toScreen(page, [[0, 0.25], ...[0.6, 0.64, 0.68, 0.7, 0.72, 0.76, 0.8, 1].map((x): [number, number] => [x, 0.25])], 0.3);
+  await page.mouse.click(...a); const old = await ids(); expect(old).toHaveLength(1);
+  for (const b of spots) { await page.mouse.click(...b); expect(await ids()).toHaveLength(2); await page.mouse.click(...b); expect(await ids()).toEqual(old); }
+});

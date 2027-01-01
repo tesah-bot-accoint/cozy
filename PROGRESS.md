@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in review 27 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | review 27 found a room opened by moving the wall behind it, fixed, in review 28 | 15 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | DONE (review 25 found clicks near corners adding a second door, fixed; nothing found in reviews 26 and 27) | 4 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | DONE (nothing found in reviews 12 to 27) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | review 27 found a roof that differed after reloading, fixed, in review 28 | 6 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in reviews 27 and 28 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | review 28 found very sharp corners left bare, fixed, in review 29 | 16 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | review 28 found a second click removing the wrong door, fixed, in review 29 | 5 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | DONE (nothing found in reviews 12 to 28) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | DONE (review 27 found a roof that differed after reloading, fixed; nothing found in review 28) | 6 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -222,11 +222,18 @@ Stones, openings and plants: nothing found. Now in `tests/app21.breaker.test.ts`
 - Speed in crowded scenes (200 walls within 14 m: up to 51.5 ms; moving the edge of a grid of 20 crossing walls: 58 ms), see Open issue.
 - Left as they are: a stroke let go 5 to 10 px above a wall's top edge, seen from low down, goes on to the ground far behind it (2 of 1,230); mottled stones where the sun grazes them.
 
+### Whole-app review (twenty-eighth review)
+Stones, plants, saving and undo: nothing found (about 1,870 random scenes). Now in `tests/app22.breaker.test.ts` and `e2e/openings.spec.ts`, seen to fail first:
+- The roof stopped up to 1.3 m short of a very sharp corner (under about 24 degrees) whose sides bend a little. Near the tip there is only wall and no floor, and the outline went by the floor. Now narrow ends are traced along the walls themselves, also where a house closes off a V. It took five tries: such rooms are found in three different ways. 1,517 live edits equal a fresh build. Fixed.
+- Between two doors, a second click on the same spot took away the older door instead of the one the first click made. Fixed.
+- Speed: small moves among 200 walls of 2 to 6 m that cross a lot take up to 21.8 ms, see Open issue.
+- My own slip: while adding a browser test I cut the file short, and put it back from git before going on.
+
 ## Test that seems wrong (left for you)
 `e2e/save.spec.ts`, "a wall being drawn in one window survives an edit that arrives from another": fails. I wrote it in round 19 with a wrong count. While the mouse is down it expects the wall being drawn to be counted already, but a wall only enters the scene when the mouse is released. So it can only pass if the app counts unfinished walls. By your rule I left it as it is. "a drag under way goes on when an edit arrives from another window" checks the same thing with the right count, and passes. If you agree, the first one can be deleted.
 
 ## Next
-Review 28, fix what it finds, then the fresh-copy check twice in a row.
+Review 29, fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:

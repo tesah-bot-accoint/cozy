@@ -135,8 +135,8 @@ export class Editor {
     const there = this.world.openings().find((o) => o.wall === hit.wall && hit.y > o.y0 && hit.y < o.y1 && Math.abs((hit.x - o.x) * o.tx + (hit.z - o.z) * o.tz) < o.width / 2 && Math.abs((hit.z - o.z) * o.tx - (hit.x - o.x) * o.tz) < 2 * HALF);
     if (there) { this.commit(removeOpening(doc, there.id), t); return; }
     const kind = hit.y < COURSE_Y[2] ? 'door' : 'window';
-    // Near a corner an opening lands beside the click. Clicking there again means that one, not another.
-    for (const o of this.world.openings()) if (o.wall === hit.wall && o.kind === kind && Math.hypot(o.x - hit.x, o.z - hit.z) < 2) {
+    // Near a corner an opening lands beside the click. Clicking there again means that one, not another. The newest first: there may be one on either side.
+    for (const o of [...this.world.openings()].sort((p, q) => q.id - p.id)) if (o.wall === hit.wall && o.kind === kind && Math.hypot(o.x - hit.x, o.z - hit.z) < 2) {
       const without = removeOpening(doc, o.id), again = findRoom(without, hit.wall, hit.s, kind);
       if (again && Math.abs(again.s - o.s) < 0.02) { this.commit(without, t); return; }
     }
