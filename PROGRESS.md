@@ -15,6 +15,7 @@ Read this first, then continue from the first feature that is not DONE.
 | 9 | More vegetation: trees, bushes, flower beds (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/greens.test.ts`, `tests/things.test.ts`, `e2e/greens.spec.ts` |
 | 10 | Animals (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
 | 11 | People (asked for) | DONE (review 37 found nothing in normal play) | 6 | the same as 10 |
+| 12 | Sunrise and sunset (asked for) | built, in review 38 | 2 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -337,7 +338,13 @@ On 200 heavily overlapping strokes one slice of a very large loop took up to 57 
 6. A 20-second looping scribble kept inside 6 x 6 m (one wall of 356 m, some 366 tiny roofs) takes about 10 s of code time, a wall across it then about 4 s and one 7 m away about 1 s. One slice took up to 167 ms. The same scribble spread over 24 x 20 m takes 0.4 s, and walls near or far then 2-10 ms.
 Timings on the test machine vary by up to 2x from moment to moment, so other speed tests can fail there now and then.
 
+### 12. Sunrise and sunset
+Looked at other games first: days of 14 to 30 minutes, sunsets from under a minute, and in building toys a time the player chooses. Round 1: the light of a day as a pure function of the time, a sky, a slider and a button to hold the clock. Round 2: the board was too dark at sunset, the slider's colours were off by half a knob, and the sun never came into view. Fixed.
+
 ## Choices made
+- A day lasts ten minutes: sunrise 1.5, day 5, sunset 1.5, night 2. It begins three minutes before sunset, goes by on its own, and can be held. By day and at night the light stands still, which is steady to build by and costs nothing to draw.
+- Time stands still for those who asked their computer for less motion. Time of day is not saved and not undone.
+- Lamps and windows come on in six groups, one after the other.
 - Name: Hearthdoodle. Look: a toy on a round felt board, rosy stone, plum and teal accents.
 - "Average stone" in the 5% rule = average stone height, the smallest dimension, so the strictest reading.
 - Wall ends and outer corners are round. That is what guarantees nothing pokes out where walls meet at odd angles.
@@ -373,7 +380,7 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 - Where roads cross, brick wins over stepping stones. A road through a house is its floor; grass does not grow on roads.
 - Moving a road by its end stretches it, anywhere else slides it. Clear takes everything.
 - The new tools stand in a bar on the left. Clicking a thing with its own tool takes it away again.
-- Evening is only a way of looking, like Lift roofs: not saved and not undone.
+- Evening hurries the clock on, to nightfall or to the next morning. Like Lift roofs it is only a way of looking.
 - A wall, road or anything else may be built over a thing: that thing gives way and comes back when there is room again.
 - Trees and bushes do not grow through roofs: indoors they are small, in a pot. Next to a wall they stay small.
 - One Animal button: each press brings the next one (cat, dog, hen, sheep, rabbit).

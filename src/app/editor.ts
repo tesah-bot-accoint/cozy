@@ -124,8 +124,10 @@ export class Editor {
   clear() { this.cancel(); if (!this.empty) this.commit({ ...this.doc, walls: [], openings: [], lanes: [], things: [] }); }
   /** Take all roofs off to see and build inside, or put them back. Not an edit: there is nothing to save or undo. */
   liftRoofs(off = !this.view.lifted) { this.cancel(); this.view.lifted = off; this.onChange(); }
-  /** Day or evening. Not an edit either. */
+  /** Hurry on to the evening or to the next day. Not an edit either. */
   setEvening(on = !this.view.evening) { this.view.evening = on; this.onChange(); }
+  /** Let time go by, or hold it. */
+  runClock(on = !this.view.running) { this.view.running = on; this.view.onClock(); }
   /** The animal to put down next; asked again while it is in hand, another one. */
   nextAnimal() { const i = (ANIMALS as string[]).indexOf(this.tool); this.animal = i < 0 ? this.animal : ANIMALS[(i + 1) % ANIMALS.length]; this.setTool(this.animal); }
   private animal: ThingKind = ANIMALS[0];
@@ -336,5 +338,6 @@ export class Editor {
     if (k === 'h') this.setTool('person');
     if (k === 'v' && !e.repeat) this.setEvening();
     if (k === 'r' && !e.repeat) this.liftRoofs();
+    if (k === 'c' && !e.repeat) this.runClock();
   }
 }

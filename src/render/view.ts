@@ -5,7 +5,9 @@ import type { TileMesh, World } from '../core/world.ts';
 import { STRIDE } from '../core/stones.ts';
 import { WORLD_RADIUS } from '../core/constants.ts';
 import { stoneMaterial } from './materials.ts';
-import { setEvening } from './evening.ts';
+import { dark, DAY_SECONDS, glow, lightAt, MORNING, NIGHTFALL, part, START } from '../core/daytime.ts';
+import { setGlow } from './evening.ts';
+import { Sky } from './sky.ts';
 import { LaneLayer } from './lanes.ts';
 import { OpeningLayer } from './openings.ts';
 import { growth, PlantLayer } from './plants.ts';
@@ -29,10 +31,6 @@ class Layer {
   constructor() { this.group.add(this.attic); }
 }
 
-/** Colours and strengths of the light. */
-const DAY = { haze: new THREE.Color('#d8cfe0'), sun: new THREE.Color('#ffe0bd'), sunlight: 3.3, sky: new THREE.Color('#cfd4ff'), skylight: 1.7 };
-const EVENING: typeof DAY = { haze: new THREE.Color('#4b4a78'), sun: new THREE.Color('#b9b4ee'), sunlight: 0.9, sky: new THREE.Color('#b3a9d6'), skylight: 0.95 };
-
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -43,17 +41,47 @@ export class View {
   onFrame = () => {};
   private stoneMat = stoneMaterial();
   private sun = new THREE.DirectionalLight('#ffe0bd', 3.3);
-  private sky = new THREE.HemisphereLight(DAY.sky, '#8a9a72', DAY.skylight);
+  private sky = new THREE.HemisphereLight('#cfd4ff', '#8a9a72', 1.7);
   private dirty = true;
-  private late = false;
-  /** Is it evening, with lamps and windows lit? Only the picture changes. */
-  get evening() { return this.late; }
-  set evening(on: boolean) {
-    this.late = on;
-    const c = on ? EVENING : DAY;
-    (this.scene.background as THREE.Color).copy(c.haze); this.scene.fog!.color.copy(c.haze);
-    this.sun.color.copy(c.sun); this.sun.intensity = c.sunlight; this.sky.color.copy(c.sky); this.sky.intensity = c.skylight;
-    setEvening(on); this.redraw();
+  private clock = START;
+  /** Where the clock is hurrying to after the Evening button, if it is. */
+  private goal: number | null = null;
+  /** Does time go by on its own? Not for those who asked their computer for less motion. */
+  running = false;
+  onClock = () => {};
+  /** The time of day, from 0 to 1. Only the picture changes: nothing to save or undo. */
+  get time() { return this.clock; }
+  set time(t: number) { this.goal = null; this.clock = ((t % 1) + 1) % 1; this.shine(); this.onClock(); }
+  /** Is it dark, with lamps and windows lit, or soon going to be? */
+  get evening() { return dark(this.goal ?? this.clock); }
+  set evening(on: boolean) { if (on === this.evening) return; const to = on ? NIGHTFALL : MORNING; if (stroll.still) this.time = to; else { this.goal = to; this.onClock(); } }
+  private backdrop = new Sky();
+  private from = new THREE.Vector3();
+  private lit = -1;
+  /** Light the scene as it is at this time. */
+  private shine() {
+    const l = lightAt(this.clock), [p, u] = part(this.clock), c = (to: THREE.Color, v: [number, number, number]) => to.setRGB(...v, THREE.SRGBColorSpace);
+    c(this.scene.background as THREE.Color, l.haze); this.scene.fog!.color.copy(this.scene.background as THREE.Color);
+    c(this.sun.color, l.sun); this.sun.intensity = l.sunlight; c(this.sky.color, l.sky); this.sky.intensity = l.skylight;
+    this.from.set(...l.from); this.sun.position.copy(this.sun.target.position).addScaledVector(this.from, 64.3);
+    this.backdrop.show(l, p === 'night' ? 1 : p === 'sunset' ? Math.max(0, (u - 0.74) / 0.26) : p === 'sunrise' ? Math.max(0, 1 - u / 0.24) : 0);
+    setGlow((g) => glow(g, this.clock)); this.lit = this.clock; this.redraw();
+  }
+  private told = 0;
+  private pass(seconds: number, now: number) {
+    if (this.goal !== null) {
+      // Evening and day come in a few seconds, always forwards, like the real ones.
+      const left = (((this.goal - this.clock) % 1) + 1) % 1, by = Math.max(0.0015, left * 2.2 * seconds, 0.12 * seconds);
+      if (left <= by) { this.time = this.goal; return; }
+      this.clock = (this.clock + by) % 1;
+    } else if (this.running) this.clock = (this.clock + seconds / DAY_SECONDS) % 1; else return;
+    // By day and at night the light stands still: nothing to draw.
+    const still = (t: number) => { const [p] = part(t); return p === 'day' || p === 'night' ? p : ''; };
+    if (this.goal !== null || now - this.told > 100) {
+      this.told = now;
+      if (!still(this.clock) || still(this.clock) !== still(this.lit)) this.shine();
+      this.onClock();
+    }
   }
   private off = false;
   /** Are the roofs lifted off, to see and build inside? Only the picture changes: the houses keep their roofs. */
@@ -69,10 +97,11 @@ export class View {
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
     growth.instant = stroll.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.scene.background = DAY.haze.clone();
-    this.scene.fog = new THREE.Fog(DAY.haze.clone(), 60, 170);
+    this.running = !stroll.still;
+    this.scene.background = new THREE.Color();
+    this.scene.fog = new THREE.Fog('#d8cfe0', 60, 170);
+    this.scene.add(this.backdrop.mesh);
     this.scene.add(this.sky);
-    this.sun.position.set(-17, 24, 13);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(3072, 3072);
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.03;
@@ -92,6 +121,7 @@ export class View {
       this.fitSun(); this.dirty = true;
     });
     this.controls.update();
+    this.shine();
     this.fitSun();
     addEventListener('resize', () => this.resize());
     this.resize();
@@ -117,7 +147,7 @@ export class View {
     const x = Math.round(t.x), z = Math.round(t.z);
     if (Math.abs(cam.right - size) > size * 0.15) { cam.left = cam.bottom = -size; cam.right = cam.top = size; cam.near = 1; cam.far = 130; cam.updateProjectionMatrix(); this.renderer.shadowMap.needsUpdate = true; }
     if (this.sun.target.position.x !== x || this.sun.target.position.z !== z) {
-      this.sun.target.position.set(x, 0, z); this.sun.position.set(x - 34, 48, z + 26); this.renderer.shadowMap.needsUpdate = true;
+      this.sun.target.position.set(x, 0, z); this.sun.position.copy(this.sun.target.position).addScaledVector(this.from, 64.3); this.renderer.shadowMap.needsUpdate = true;
     }
   }
 
@@ -180,8 +210,9 @@ export class View {
   private stepped = 0;
   private frame() {
     // Long pauses between frames do not make plants jump.
-    const now = performance.now(), step = Math.min(0.05, (now - this.last) / 1000);
+    const now = performance.now(), gone = (now - this.last) / 1000, step = Math.min(0.05, gone);
     this.last = now;
+    this.pass(Math.min(0.25, gone), now);
     if (growth.now.value < growth.until) { growth.now.value += step; this.dirty = true; }
     if (this.layer?.walkers.moving) { stroll.now += step; if (now - this.stepped > 30) { this.stepped = now; this.layer.walkers.step(); this.dirty = true; } }
     if (!this.dirty) return;

@@ -1,3 +1,4 @@
+import { part } from '../core/daytime.ts';
 import { ANIMALS } from '../core/things.ts';
 import type { Editor, Tool } from './editor.ts';
 import type { Storage } from './storage.ts';
@@ -41,7 +42,7 @@ export function buildUi(editor: Editor, storage: Storage) {
   const animals = button(extras, 'tool-animal', 'Animal', 'Animal (A): press again for another one', () => editor.nextAnimal());
   tool.person = button(extras, 'tool-person', 'Person', 'Person (H)', () => editor.setTool('person'));
   const lift = button(actions, 'lift', 'Lift roofs', 'Take the roofs off to build inside, or put them back (R)', () => editor.liftRoofs());
-  const evening = button(actions, 'evening', 'Evening', 'Light the lamps, or bring back the day (V)', () => editor.setEvening());
+  const evening = button(actions, 'evening', 'Evening', 'Hurry on to the evening, or to the next day (V)', () => editor.setEvening());
   const undo = button(actions, 'undo', 'Undo', 'Undo (Ctrl+Z)', () => editor.undo());
   const redo = button(actions, 'redo', 'Redo', 'Redo (Ctrl+Shift+Z)', () => editor.redo());
   const clear = button(actions, 'clear', 'Clear', 'Take everything down (you can undo this)', () => editor.clear());
@@ -51,6 +52,22 @@ export function buildUi(editor: Editor, storage: Storage) {
   actions.append(file);
   button(actions, 'save', 'Save', 'Save the scene as a file', () => storage.download());
   button(actions, 'open', 'Open', 'Open a saved scene', () => file.click());
+  // The time of day: a slider from sunrise round to sunrise, and a button that holds the clock.
+  const clock = document.createElement('div'), time = document.createElement('input');
+  clock.id = 'clock'; clock.setAttribute('role', 'group'); clock.setAttribute('aria-label', 'Time of day'); actions.append(clock);
+  const hold = button(clock, 'hold', '', '', () => editor.runClock());
+  time.type = 'range'; time.id = 'time'; time.min = '0'; time.max = '999'; time.step = '1'; time.title = 'Time of day: slide to sunrise, day, sunset or night'; time.setAttribute('aria-label', 'Time of day');
+  time.addEventListener('input', () => { editor.view.time = +time.value / 1000; });
+  time.addEventListener('change', () => time.blur());
+  clock.append(time);
+  const NAMES = { sunrise: 'Sunrise', day: 'Day', sunset: 'Sunset', night: 'Night' };
+  editor.view.onClock = () => {
+    const v = editor.view, at = String(Math.min(999, Math.floor(v.time * 1000))), run = v.running;
+    if (time.value !== at) time.value = at;
+    time.setAttribute('aria-valuetext', NAMES[part(v.time)[0]]);
+    if (hold.dataset.run !== String(run)) { hold.dataset.run = String(run); hold.title = run ? 'Hold the time of day (C)' : 'Let time go by (C)'; hold.setAttribute('aria-label', hold.title); }
+    const late = String(v.evening); if (evening.getAttribute('aria-pressed') !== late) evening.setAttribute('aria-pressed', late);
+  };
   editor.onChange = () => {
     storage.touch();
     for (const t of Object.keys(tool) as Tool[]) tool[t]!.setAttribute('aria-pressed', String(editor.tool === t));
@@ -58,7 +75,7 @@ export function buildUi(editor: Editor, storage: Storage) {
     animals.setAttribute('aria-pressed', String(pet)); animals.textContent = pet ? editor.tool[0].toUpperCase() + editor.tool.slice(1) : 'Animal';
     undo.disabled = !editor.history.canUndo; redo.disabled = !editor.history.canRedo; clear.disabled = editor.empty;
     lift.setAttribute('aria-pressed', String(editor.view.lifted));
-    evening.setAttribute('aria-pressed', String(editor.view.evening));
+    editor.view.onClock();
     hint.textContent = HINTS[editor.tool];
   };
   editor.onNote = (text) => { hint.textContent = text; };

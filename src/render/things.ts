@@ -3,7 +3,7 @@ import type { Thing } from '../core/doc.ts';
 import { hash } from '../core/rng.ts';
 import { POTTED, shapeOf } from '../core/things.ts';
 import type { World } from '../core/world.ts';
-import { forget, lampGlass, nightOnly, spotTexture } from './evening.ts';
+import { eachGroup, forget, groupOf, lampGlass, nightOnly, shine, spotTexture } from './evening.ts';
 import { pot, POT_H, SHAPES } from './greens.ts';
 import { facets, parts } from './shapes.ts';
 
@@ -20,7 +20,9 @@ const lantern = tube(0.13, 0.1, 0.28, 6).translate(0, 1.73, 0);
 const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
 const isGreen = (k: string): k is keyof typeof SHAPES => k in SHAPES;
 interface Model { body: THREE.BufferGeometry; glass?: [THREE.BufferGeometry, THREE.Material] }
-const LAMP: Model = { body: lamp, glass: [lantern, lampGlass('#ffe0a0', '#ffb45a', 0.5, 2.4)] };
+const lampGlow = lampGlass('#ffe0a0', '#ffb45a', 0.5, 2.4);
+/** Each group of lamps has glass of its own, because they do not all come on together. */
+const LAMPS: Model[] = eachGroup((g) => ({ body: lamp, glass: [lantern, lampGlow[g]] }));
 const POT: Model = { body: pot };
 const greens = new Map(Object.values(SHAPES).flat().map((g) => [g, { body: g } as Model]));
 
@@ -47,8 +49,8 @@ function pools(lamps: readonly Thing[], world: World): THREE.BufferGeometry {
   }
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
 }
-const poolMat = new THREE.MeshBasicMaterial({ map: spot, color: '#744a1e', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
-const haloMat = new THREE.PointsMaterial({ map: spot, color: '#b8732e', size: 2.1, sizeAttenuation: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+const poolMat = shine(() => new THREE.MeshBasicMaterial({ map: spot, color: '#744a1e', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+const haloMat = shine(() => new THREE.PointsMaterial({ map: spot, color: '#b8732e', size: 2.1, sizeAttenuation: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
 
 export class ThingLayer {
   private shown: THREE.Object3D[] = [];
@@ -61,7 +63,7 @@ export class ThingLayer {
     const sets = new Map<Model, { t: Thing; size: number; y: number }[]>();
     const sort = (m: Model, t: Thing, size = 1, y = 0) => { const q = sets.get(m); if (q) q.push({ t, size, y }); else sets.set(m, [{ t, size, y }]); };
     for (const t of world.things()) {
-      if (t.kind === 'lamp') { sort(LAMP, t); continue; }
+      if (t.kind === 'lamp') { sort(LAMPS[groupOf(t.id)], t); continue; }
       if (!isGreen(t.kind)) continue;
       const { size, indoors } = world.stature(t), shapes = SHAPES[t.kind], m = greens.get(shapes[shapeOf(t)])!;
       if (indoors) { sort(POT, t, t.kind === 'tree' ? 1.15 : 1); sort(m, t, size * POTTED, t.kind === 'flowers' ? POT_H - 0.03 : POT_H); } else sort(m, t, size);
@@ -77,10 +79,11 @@ export class ThingLayer {
       };
       const o = put(model.body, painted); o.castShadow = o.receiveShadow = true;
       if (model.glass) put(...model.glass);
-      if (model === LAMP) {
-        const light = nightOnly(new THREE.Mesh(pools(mine.map(({ t }) => t), world), poolMat)); light.renderOrder = 1; add(light);
+      const group = LAMPS.indexOf(model);
+      if (group >= 0) {
+        const light = nightOnly(new THREE.Mesh(pools(mine.map(({ t }) => t), world), poolMat[group]), group); light.renderOrder = 1; add(light);
         const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(mine.flatMap(({ t }) => [t.x, 1.73, t.z]), 3));
-        add(nightOnly(new THREE.Points(g, haloMat)));
+        add(nightOnly(new THREE.Points(g, haloMat[group]), group));
       }
     }
   }

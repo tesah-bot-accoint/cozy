@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { hash } from '../core/rng.ts';
-import { lampGlass } from './evening.ts';
+import { groupOf, lampGlass } from './evening.ts';
 import type { Opening } from '../core/openings.ts';
 
 type Box = [x: number, y: number, z: number, w: number, h: number, d: number, color: string];
@@ -62,7 +62,7 @@ function make(o: Opening): THREE.Group {
   const g = new THREE.Group(), w = o.width + 0.02, h = o.y1 - o.y0 + 0.02, paint = Math.floor(hash(o.id, 71) * DOORS.length);
   const body = new THREE.Mesh(shared(o.kind + paint, () => boxes(o.kind === 'door' ? door(w, h, DOORS[paint]) : windowBars(w, h))), wood);
   g.add(body);
-  if (o.kind === 'window') { const pane = new THREE.Mesh(shared('pane', () => new THREE.BoxGeometry(w - 2 * F, h - 2 * F, 0.03)), glass); pane.position.y = h / 2; g.add(pane); }
+  if (o.kind === 'window') { const pane = new THREE.Mesh(shared('pane', () => new THREE.BoxGeometry(w - 2 * F, h - 2 * F, 0.03)), glass[groupOf(o.id)]); pane.position.y = h / 2; g.add(pane); }
   body.castShadow = body.receiveShadow = true;
   g.position.set(o.x, o.y0 - 0.01, o.z);
   g.rotation.y = Math.atan2(-o.tz, o.tx);
