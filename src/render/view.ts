@@ -135,6 +135,8 @@ export class View {
     this.controls.addEventListener('change', () => {
       const t = this.controls.target, r = Math.hypot(t.x, t.z);
       if (r > WORLD_RADIUS) { t.x *= WORLD_RADIUS / r; t.z *= WORLD_RADIUS / r; }
+      // Whoever turns or zooms in the middle of a drag goes on from what they see.
+      this.eye = null;
       this.follow();
       this.land.look(this.camera.position.distanceTo(t)); this.fitSun(); this.dirty = true;
     });
@@ -200,6 +202,7 @@ export class View {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if (this.eye) { this.eye.aspect = w / h; this.eye.updateProjectionMatrix(); }
     this.dirty = true;
   }
 
@@ -230,7 +233,7 @@ export class View {
     this.redraw();
   }
 
-  /** The camera follows the ground once nobody is drawing any more: else the picture would move away under the pointer. */
+  /** The camera follows the ground once nobody is drawing any more and everything is built: else the picture would move away under the pointer. */
   settle() {
     const c = this.camera.position;
     if (!this.steady()) { if (this.eye) { c.copy(this.eye.position); this.eye = null; } this.follow(); this.camera.lookAt(this.controls.target); this.dirty = true; return; }
