@@ -1,5 +1,6 @@
 // Two tabs changed the same scene at the same moment: put both changes together.
-import { addOpening, addWall, removeOpening, removeWall, type Doc } from '../core/doc.ts';
+import { addLane, addOpening, addWall, removeLane, removeOpening, removeWall, type Doc } from '../core/doc.ts';
+import { addThing, removeThing } from '../core/things.ts';
 
 /** Do again on `theirs` what turned `base` into `mine`. What is gone there stays gone. */
 export function merge(base: Doc, mine: Doc, theirs: Doc): Doc {
@@ -17,5 +18,18 @@ export function merge(base: Doc, mine: Doc, theirs: Doc): Doc {
     const wall = names.get(o.wall) ?? o.wall;
     if (at(doc.walls, wall)) doc = addOpening(doc, wall, o.s, o.kind);
   }
-  return doc.walls.length === theirs.walls.length && doc.walls.every((w, i) => w === theirs.walls[i]) && doc.openings.length === theirs.openings.length && doc.openings.every((o, i) => o === theirs.openings[i]) ? theirs : doc;
+  for (const l of base.lanes) if (!at(mine.lanes, l.id)) doc = removeLane(doc, l.id);
+  for (const l of mine.lanes) {
+    const was = at(base.lanes, l.id);
+    if (!was) doc = addLane(doc, l.kind, l.pts, l.closed);
+    else if (was !== l) doc = { ...doc, lanes: doc.lanes.map((q) => (q.id === l.id ? l : q)) };
+  }
+  for (const t of base.things) if (!at(mine.things, t.id)) doc = removeThing(doc, t.id);
+  for (const t of mine.things) {
+    const was = at(base.things, t.id);
+    if (!was) doc = addThing(doc, t.kind, t.x, t.z);
+    else if (was !== t) doc = { ...doc, things: doc.things.map((q) => (q.id === t.id ? t : q)) };
+  }
+  const same = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((q, i) => q === b[i]);
+  return same(doc.walls, theirs.walls) && same(doc.openings, theirs.openings) && same(doc.lanes, theirs.lanes) && same(doc.things, theirs.things) ? theirs : doc;
 }

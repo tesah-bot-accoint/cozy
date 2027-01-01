@@ -9,9 +9,12 @@ npm run dev        # then open the address it prints
 ```
 
 - **Build**: drag to draw a wall. Close a loop and it gets a roof. Click a wall low down for a door, higher up for a window, and click it again to brick it up.
-- **Move**: drag a wall, corner or curve. The roof follows.
-- **Erase**: click a wall to take it down.
+- **Move**: drag a wall, corner or curve, and the roof follows. Roads and lamps move too.
+- **Erase**: click anything to take it away.
+- **Path** and **Road**: drag on the ground for stepping stones or a brick road.
+- **Lamp**: click to put up a lamp, drag for a row. Click a lamp to take it away.
 - **Lift roofs**: takes the roofs off so you can see and build inside. Press it again to put them back.
+- **Evening**: lights the lamps and windows. Press it again for day.
 - Right-drag turns the board, the wheel zooms, Ctrl+Z undoes.
 - The browser remembers the scene. Save and Open keep it in a file. `?seed=5` grows another meadow.
 

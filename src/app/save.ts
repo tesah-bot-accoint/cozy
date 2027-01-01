@@ -1,13 +1,14 @@
 // A save holds every step since the empty board, each as what changed from the one before.
 import { WORLD_RADIUS } from '../core/constants.ts';
-import { emptyDoc, type Doc, type OpeningRef, type Pt, type Wall } from '../core/doc.ts';
+import { emptyDoc, type Doc, type Lane, type OpeningRef, type Pt, type Thing, type Wall } from '../core/doc.ts';
+import { THINGS } from '../core/things.ts';
 import { len } from '../core/geom.ts';
 import { History } from './history.ts';
 
 const APP = 'hearthdoodle', VERSION = 1;
 
 interface Change<T> { /** Places in the old list to take out. */ drop?: number[]; /** Then: places to fill anew. */ set?: [number, T][]; /** Then: new ones at the end. */ add?: T[] }
-interface Step extends Change<Wall> { next: number; openings?: Change<OpeningRef> }
+interface Step extends Change<Wall> { next: number; openings?: Change<OpeningRef>; lanes?: Change<Lane>; things?: Change<Thing> }
 
 function diff<T extends { id: number }>(a: readonly T[], b: readonly T[]): Change<T> {
   const stay = new Set(b.map((q) => q.id)), out: Change<T> = {}, drop: number[] = [], set: [number, T][] = [];
@@ -25,7 +26,11 @@ function stepText(before: Doc, doc: Doc): string {
   let t = texts.get(doc);
   if (t?.before !== before) {
     const step: Step = { next: doc.nextId, ...diff(before.walls, doc.walls) }, o = diff(before.openings, doc.openings);
+    const l = diff(before.lanes, doc.lanes);
     if (Object.keys(o).length) step.openings = o;
+    if (Object.keys(l).length) step.lanes = l;
+    const h = diff(before.things, doc.things);
+    if (Object.keys(h).length) step.things = h;
     texts.set(doc, (t = { before, text: JSON.stringify(step) }));
   }
   return t!.text;
@@ -47,6 +52,15 @@ function wall(v: any): Wall {
   const pts: Pt[] = v.pts.map((p: unknown): Pt => { need(Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && len(p[0], p[1]) <= WORLD_RADIUS + 0.01); return [p[0], p[1]]; });
   for (let i = v.closed ? 0 : 1; i < pts.length; i++) { const a = pts[i], b = pts[(i || pts.length) - 1]; need(len(a[0] - b[0], a[1] - b[1]) > 1e-4); }
   return { id: v.id, pts, closed: v.closed };
+}
+function lane(v: any): Lane {
+  const { id, pts, closed } = wall(v);
+  need(v.kind === 'path' || v.kind === 'brick');
+  return { id, kind: v.kind, pts, closed };
+}
+function thing(v: any): Thing {
+  need(v && whole(v.id, 1, 1e9) && Object.hasOwn(THINGS, v.kind) && Number.isFinite(v.x) && Number.isFinite(v.z) && len(v.x, v.z) <= WORLD_RADIUS);
+  return { id: v.id, kind: v.kind, x: v.x, z: v.z };
 }
 function opening(v: any): OpeningRef {
   need(v && whole(v.id, 1, 1e9) && whole(v.wall, 1, 1e9) && Number.isFinite(v.s) && (v.kind === 'door' || v.kind === 'window'));
@@ -70,11 +84,13 @@ export function unpack(text: string): History | null {
     for (const q of s.steps) {
       const d = h.steps[h.steps.length - 1];
       need(q && typeof q === 'object' && whole(q.next, 1, 1e9));
-      const walls = apply(d.walls, q, wall), openings = apply(d.openings, q.openings ?? {}, opening);
+      const walls = apply(d.walls, q, wall), openings = apply(d.openings, q.openings ?? {}, opening), lanes = apply(d.lanes, q.lanes ?? {}, lane), things = apply(d.things, q.things ?? {}, thing);
       const ids = new Set(walls.map((w) => w.id));
       need(ids.size === walls.length && new Set(openings.map((o) => o.id)).size === openings.length);
       need(openings.every((o) => ids.has(o.wall) && o.id < q.next) && walls.every((w) => w.id < q.next));
-      h.steps.push({ ...d, nextId: q.next, walls, openings });
+      need(new Set(lanes.map((l) => l.id)).size === lanes.length && lanes.every((l) => l.id < q.next));
+      need(new Set(things.map((t) => t.id)).size === things.length && things.every((t) => t.id < q.next));
+      h.steps.push({ ...d, nextId: q.next, walls, openings, lanes, things });
     }
     h.at = s.at;
     return h;

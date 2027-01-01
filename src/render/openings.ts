@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { hash } from '../core/rng.ts';
+import { lampGlass } from './evening.ts';
 import type { Opening } from '../core/openings.ts';
 
 type Box = [x: number, y: number, z: number, w: number, h: number, d: number, color: string];
@@ -41,7 +42,7 @@ function windowBars(w: number, h: number): Box[] {
 }
 
 const wood = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
-const glass = new THREE.MeshStandardMaterial({ color: '#ffcf85', emissive: '#ff9d45', emissiveIntensity: 0.55, roughness: 0.25 });
+const glass = lampGlass('#ffcf85', '#ff9d45', 0.55, 1.7);
 const cache = new Map<string, THREE.BufferGeometry>();
 const shared = (key: string, make: () => THREE.BufferGeometry) => { let g = cache.get(key); if (!g) cache.set(key, (g = make())); return g; };
 

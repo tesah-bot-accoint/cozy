@@ -55,7 +55,7 @@ export function meadow(seed: number): Meadow {
 }
 
 /** What plants need to know about their surroundings. */
-export interface Ground { doc: Doc; openings: readonly Opening[]; enclosed(x: number, z: number): boolean; near(x: number, z: number, r: number): SegLike[] }
+export interface Ground { doc: Doc; openings: readonly Opening[]; enclosed(x: number, z: number): boolean; near(x: number, z: number, r: number): SegLike[]; /** Is there a road or some object less than r from here? */ taken(tile: number): ((x: number, z: number, r: number) => boolean) | null }
 
 const middle = (t: number): [number, number] => [(Math.floor(t / NT) + 0.5) * TILE - GRID_HALF, ((t % NT) + 0.5) * TILE - GRID_HALF];
 const clear = (segs: SegLike[], x: number, z: number, d: number) => { for (const s of segs) if (distSeg2(x, z, s.ax, s.az, s.bx, s.bz) < d * d) return false; return true; };
@@ -65,10 +65,11 @@ export function growGround(g: Ground, f: Field, up: Uint8Array, t: number): bool
   if (f.start[t] === f.start[t + 1]) return false;
   const [mx, mz] = middle(t), d = Math.max(SURE, HALF + f.r + 0.005), segs = g.near(mx, mz, TILE * Math.SQRT1_2 + d);
   const doors = g.openings.filter((o) => o.kind === 'door' && Math.abs(o.x - mx) < TILE / 2 + 2.2 && Math.abs(o.z - mz) < TILE / 2 + 2.2);
+  const taken = g.taken(t);
   let changed = false;
   for (let k = f.start[t]; k < f.start[t + 1]; k++) {
     const x = f.x[k], z = f.z[k];
-    let ok = !g.enclosed(x, z) && clear(segs, x, z, d);
+    let ok = !g.enclosed(x, z) && clear(segs, x, z, d) && !taken?.(x, z, f.r + 0.01);
     for (const o of doors) if (ok && Math.abs((x - o.x) * o.tx + (z - o.z) * o.tz) < o.width / 2 + f.r + 0.06 && Math.abs((z - o.z) * o.tx - (x - o.x) * o.tz) < PATH + f.r) ok = false;
     if (up[k] !== +ok) { up[k] = +ok; changed = true; }
   }

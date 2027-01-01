@@ -1,7 +1,9 @@
 // Mouse and keyboard to document edits.
-import { addOpening, addWall, emptyDoc, removeOpening, removeWall, type Doc, type Pt } from '../core/doc.ts';
+import { addLane, addOpening, addWall, emptyDoc, removeLane, removeOpening, removeWall, type Doc, type LaneKind, type Pt, type ThingKind } from '../core/doc.ts';
 import { findRoom } from '../core/openings.ts';
 import { strokeToPath } from '../core/stroke.ts';
+import { dragLane, laneAt, strokeToLane } from '../core/lanes.ts';
+import { addRow, addThing, KINDS, moveThing, pickThing, removeThing } from '../core/things.ts';
 import { dragWall } from '../core/move.ts';
 import { WorldPool } from '../core/pool.ts';
 import { warmUp } from '../core/warmup.ts';
@@ -10,7 +12,10 @@ import type { View } from '../render/view.ts';
 import { join, trace, type Sample } from './sketch.ts';
 import { History } from './history.ts';
 
-export type Tool = 'build' | 'move' | 'erase';
+export type Tool = 'build' | 'move' | 'erase' | LaneKind | ThingKind;
+/** Tools that draw on the ground, whatever stands there. */
+const isLane = (t: Tool): t is LaneKind => t === 'path' || t === 'brick';
+const isThing = (t: Tool): t is ThingKind => (KINDS as string[]).includes(t);
 const CLICK = 5; // pixels
 /** On a wall in Build mode, where a click means a door or a window: no wall this short is meant. */
 const SHAKY_CLICK = 18;
@@ -20,7 +25,7 @@ const SLICE = 6;
 interface Gesture { id: number; x: number; y: number; moved: boolean; base: Doc; /** Everywhere the pointer went. */ stroke: Sample[]; /** Where it went down on a wall. */ hit: Hit | null;
   /** Has the pointer left the wall it started on? */ away: boolean;
   /** The wall the pointer is in front of now, if any. */ over: Hit | null;
-  grab: Pt | null; last: Pt | null }
+  grab: Pt | null; last: Pt | null; /** The road it went down on, where no wall is. */ lane: { id: number; s: number } | null; /** Or the lamp, tree and so on, with where it stood and at what height it was touched. */ thing: { id: number; x: number; z: number; y: number } | null }
 export interface Hit { wall: number; s: number; x: number; y: number; z: number }
 
 export class Editor {
@@ -90,6 +95,9 @@ export class Editor {
   follow(h: History) {
     const g = this.g, same = (d: Doc) => JSON.stringify(d.walls.find((w) => w.id === g!.hit?.wall));
     if (g && g.hit && same(g.base) !== same(h.doc)) this.cancel();
+    const road = (d: Doc) => d.lanes.find((l) => l.id === g!.lane?.id);
+    if (this.g?.lane && JSON.stringify(road(this.g.base)) !== JSON.stringify(road(h.doc))) this.cancel();
+    if (this.g?.thing && h.doc.things.find((t) => t.id === this.g!.thing!.id)?.x !== this.g.thing.x) this.cancel();
     this.history = h;
     if (this.g) this.g.base = this.doc;
     this.show(this.g?.moved ? this.result(this.g) : this.doc); this.onChange();
@@ -99,9 +107,12 @@ export class Editor {
   /** While dragging, undo and redo only let go. */
   undo() { if (this.busy) { this.cancel(); return; } this.show(this.history.undo()); this.onChange(); }
   redo() { if (this.busy) { this.cancel(); return; } this.show(this.history.redo()); this.onChange(); }
-  clear() { this.cancel(); if (this.doc.walls.length) this.commit({ ...this.doc, walls: [], openings: [] }); }
+  get empty() { return !this.doc.walls.length && !this.doc.lanes.length && !this.doc.things.length; }
+  clear() { this.cancel(); if (!this.empty) this.commit({ ...this.doc, walls: [], openings: [], lanes: [], things: [] }); }
   /** Take all roofs off to see and build inside, or put them back. Not an edit: there is nothing to save or undo. */
   liftRoofs(off = !this.view.lifted) { this.cancel(); this.view.lifted = off; this.onChange(); }
+  /** Day or evening. Not an edit either. */
+  setEvening(on = !this.view.evening) { this.view.evening = on; this.onChange(); }
   setTool(t: Tool) { this.cancel(); this.tool = t; this.onChange(); }
 
   /** First point where the pointer's ray enters a wall. */
@@ -154,12 +165,41 @@ export class Editor {
     if (this.g) { this.cancel(); return; } // a second finger means "move the camera"
     if (e.button !== 0 || (e.pointerType === 'touch' && !e.isPrimary)) return;
     // What a roof hides can be neither moved nor erased. Drawing may still start there.
-    const seen = this.pick(e.clientX, e.clientY), hit = seen && this.tool !== 'build' && this.behindRoof(e.clientX, e.clientY, seen) ? null : seen, start = this.sample(e);
+    const thing = this.tool === 'build' || isLane(this.tool) ? null : this.pickThing(e);
+    const seen = isLane(this.tool) || isThing(this.tool) || thing ? null : this.pick(e.clientX, e.clientY), hit = seen && this.tool !== 'build' && this.behindRoof(e.clientX, e.clientY, seen) ? null : seen, start = this.sample(e);
+    const lane = !seen && !thing && (this.tool === 'move' || this.tool === 'erase') ? this.pickLane(e) : null;
     this.view.canvas.setPointerCapture(e.pointerId);
     this.g = {
       id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, base: this.doc, hit, away: !hit, over: null,
-      stroke: [start], grab: hit && this.view.onPlane(e.clientX, e.clientY, hit.y), last: null,
+      stroke: [start], grab: thing ? this.view.onPlane(e.clientX, e.clientY, thing.y) : hit ? this.view.onPlane(e.clientX, e.clientY, hit.y) : lane && this.view.onPlane(e.clientX, e.clientY), last: null, lane, thing,
     };
+  }
+
+  /** The lamp, tree and so on in front of the pointer, unless a wall or a roof hides it. */
+  private pickThing(e: { clientX: number; clientY: number }) {
+    const { origin: o, direction: d } = this.view.rayAt(e.clientX, e.clientY), q = pickThing(this.doc, [o.x, o.y, o.z], [d.x, d.y, d.z]);
+    if (!q) return null;
+    const at = { wall: 0, s: 0, x: o.x + d.x * q.t, y: o.y + d.y * q.t, z: o.z + d.z * q.t }, wall = this.pick(e.clientX, e.clientY);
+    if (wall && Math.hypot(wall.x - o.x, wall.y - o.y, wall.z - o.z) < q.t || this.behindRoof(e.clientX, e.clientY, at)) return null;
+    return { id: q.thing.id, x: q.thing.x, z: q.thing.z, y: at.y };
+  }
+  /** Put down a lamp, tree and so on, or take away the one that is there. */
+  private place(g: Gesture, kind: ThingKind, e: PointerEvent) {
+    const t = performance.now(), there = g.thing && this.doc.things.find((q) => q.id === g.thing!.id);
+    if (there?.kind === kind) { this.commit(removeThing(this.doc, there.id), t); return; }
+    // Clicked on a wall: in front of that, not on the ground behind.
+    const wall = this.pick(e.clientX, e.clientY), { direction: d } = this.view.rayAt(e.clientX, e.clientY), flat = Math.hypot(d.x, d.z) || 1;
+    const p: Pt | null = wall ? [wall.x - (d.x / flat) * 0.25, wall.z - (d.z / flat) * 0.25] : this.view.onPlane(e.clientX, e.clientY);
+    if (!p) return;
+    if (this.behindRoof(e.clientX, e.clientY, { wall: 0, s: 0, x: p[0], y: wall?.y ?? 0, z: p[1] })) { this.onNote('A roof is in the way. Lift the roofs to put things inside.'); return; }
+    const next = addThing(this.doc, kind, p[0], p[1]);
+    if (next === this.doc) this.onNote(`There is no room for ${kind === 'flowers' ? kind : `a ${kind}`} here.`); else this.commit(next, t);
+  }
+
+  /** The road in front of the pointer, unless a roof hides it. */
+  private pickLane(e: PointerEvent) {
+    const p = this.view.onPlane(e.clientX, e.clientY), q = p && laneAt(this.doc, p[0], p[1]);
+    return q && !this.behindRoof(e.clientX, e.clientY, { wall: 0, s: 0, x: p[0], y: 0, z: p[1] }) ? { id: q.lane.id, s: q.s } : null;
   }
 
   private move(e: PointerEvent) {
@@ -167,10 +207,10 @@ export class Editor {
     if (!g || e.pointerId !== g.id) return;
     if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < (this.tool === 'build' && g.hit ? SHAKY_CLICK : CLICK)) return;
     g.moved = true;
-    if (this.tool === 'build') {
+    if (this.tool === 'build' || isLane(this.tool) || isThing(this.tool)) {
       const list = e.getCoalescedEvents?.() ?? [];
       for (const q of list.length ? list : [e]) this.sketch(g, q);
-    } else if (this.tool === 'move' && g.hit) g.last = this.view.onPlane(e.clientX, e.clientY, g.hit.y);
+    } else if (this.tool === 'move' && (g.hit || g.lane || g.thing)) g.last = this.view.onPlane(e.clientX, e.clientY, g.thing?.y ?? g.hit?.y ?? 0);
     else return;
     // At most one rebuild per frame, however fast the mouse reports.
     if (!this.pending) requestAnimationFrame(() => { const live = this.pending && this.g === g, t = performance.now(); this.pending = null; if (live) this.show(this.result(g), t); });
@@ -184,7 +224,7 @@ export class Editor {
 
   /** Add the pointer's position to the stroke. If the stroke ends in front of a wall it joins that wall; if it moves on, it was only passing by. */
   private sketch(g: Gesture, e: PointerEvent) {
-    g.over = this.pick(e.clientX, e.clientY, g.base.nextId);
+    g.over = isLane(this.tool) || isThing(this.tool) ? null : this.pick(e.clientX, e.clientY, g.base.nextId);
     if (!g.away) { if (g.over && g.over.wall === g.hit!.wall) return; g.away = true; }
     const l = g.stroke[g.stroke.length - 1];
     if (l.sx !== e.clientX || l.sy !== e.clientY) g.stroke.push(this.sample(e));
@@ -192,6 +232,10 @@ export class Editor {
 
   /** The doc as it would be if the gesture ended now. */
   private result(g: Gesture): Doc {
+    if (isLane(this.tool)) { const p = strokeToLane(trace(g.stroke, 0, 0)); return p ? addLane(g.base, this.tool, p.pts, p.closed) : g.base; }
+    if (isThing(this.tool)) return addRow(g.base, this.tool, trace(g.stroke, 0, 0));
+    if (this.tool === 'move' && g.thing) return g.grab && g.last ? moveThing(g.base, g.thing.id, g.thing.x + g.last[0] - g.grab[0], g.thing.z + g.last[1] - g.grab[1]) : g.base;
+    if (this.tool === 'move' && g.lane) return g.grab && g.last ? dragLane(g.base, g.lane.id, g.lane.s, g.last[0] - g.grab[0], g.last[1] - g.grab[1]) : g.base;
     if (this.tool === 'move') return g.hit && g.grab && g.last ? dragWall(g.base, g.hit.wall, g.hit.s, g.last[0] - g.grab[0], g.last[1] - g.grab[1]) : g.base;
     // Still on the wall it started on: along that wall.
     const stroke: Pt[] = !g.away && g.over ? [[g.hit!.x, g.hit!.z], [g.over.x, g.over.z]] : join(trace(g.stroke, g.hit?.y ?? 0, g.over?.y ?? 0), g.stroke, g.base, [!g.hit, !g.over]);
@@ -206,8 +250,9 @@ export class Editor {
     const t = performance.now();
     this.g = null; this.pending = null;
     if (this.view.canvas.hasPointerCapture(e.pointerId)) this.view.canvas.releasePointerCapture(e.pointerId);
-    if (this.tool === 'erase') { if (g.hit && (!g.moved || this.pick(e.clientX, e.clientY)?.wall === g.hit.wall)) this.commit(removeWall(g.base, g.hit.wall)); }
+    if (this.tool === 'erase') { if (g.thing) { if (this.pickThing(e)?.id === g.thing.id) this.commit(removeThing(g.base, g.thing.id)); } else if (g.hit && (!g.moved || this.pick(e.clientX, e.clientY)?.wall === g.hit.wall)) this.commit(removeWall(g.base, g.hit.wall)); else if (g.lane && !this.pick(e.clientX, e.clientY) && this.pickLane(e)?.id === g.lane.id) this.commit(removeLane(g.base, g.lane.id)); }
     else if (g.moved) this.commit(this.result(g), t);
+    else if (isThing(this.tool)) this.place(g, this.tool, e);
     else if (this.tool === 'build' && g.hit && !this.behindRoof(g.x, g.y, g.hit)) this.click(g.hit);
   }
 
@@ -230,6 +275,13 @@ export class Editor {
     if (k === '1' || k === 'b') this.setTool('build');
     if (k === '2' || k === 'm') this.setTool('move');
     if (k === '3' || k === 'e') this.setTool('erase');
+    if (k === '4' || k === 'p') this.setTool('path');
+    if (k === '5' || k === 'n') this.setTool('brick');
+    if (k === '6' || k === 'l') this.setTool('lamp');
+    if (k === '7' || k === 't') this.setTool('tree');
+    if (k === '8' || k === 'u') this.setTool('bush');
+    if (k === '9' || k === 'f') this.setTool('flowers');
+    if (k === 'v' && !e.repeat) this.setEvening();
     if (k === 'r' && !e.repeat) this.liftRoofs();
   }
 }

@@ -1,0 +1,105 @@
+// Single objects on the board: lamps, and later trees, animals and people.
+import { HALF, WORLD_RADIUS } from './constants.ts';
+import type { Doc, Pt, Thing, ThingKind } from './doc.ts';
+import { distSeg2, len } from './geom.ts';
+import { LANES } from './lanes.ts';
+import { hash } from './rng.ts';
+
+/** r: room it needs. foot: where no grass grows. h: height. wide: how far from its middle a click still hits it. gap: distance in a row.
+ * crown: how far it spreads. slim: a wall that leaves it less than this takes its place. */
+export const THINGS: Record<ThingKind, { r: number; foot: number; h: number; wide: number; gap: number; crown: number; slim: number }> = {
+  lamp: { r: 0.18, foot: 0.2, h: 2, wide: 0.24, gap: 4, crown: 0.18, slim: 0.1 },
+  tree: { r: 1.15, foot: 0.25, h: 3.6, wide: 0.6, gap: 2.8, crown: 1.1, slim: 0.45 },
+  bush: { r: 0.55, foot: 0.45, h: 0.95, wide: 0.5, gap: 1.25, crown: 0.58, slim: 0.25 },
+  flowers: { r: 0.45, foot: 0.45, h: 0.45, wide: 0.45, gap: 1, crown: 0.48, slim: 0.2 },
+};
+export const KINDS = Object.keys(THINGS) as ThingKind[];
+/** Things that grow. Indoors they stand in a pot, this much smaller. */
+export const GREENS: readonly ThingKind[] = ['tree', 'bush', 'flowers'];
+export const POTTED = 0.5;
+/** How far a thing may step aside to find room. */
+const ASIDE = 1.9;
+const EDGE = WORLD_RADIUS - 0.5;
+
+type Line = readonly [ax: number, az: number, bx: number, bz: number];
+function* lines(list: readonly { pts: readonly Pt[]; closed: boolean }[], x: number, z: number, d: number): Generator<Line> {
+  for (const { pts, closed } of list) for (let i = closed ? 0 : 1; i < pts.length; i++) {
+    const [ax, az] = pts[(i || pts.length) - 1], [bx, bz] = pts[i];
+    if (Math.min(ax, bx) < x + d && Math.max(ax, bx) > x - d && Math.min(az, bz) < z + d && Math.max(az, bz) > z - d) yield [ax, az, bx, bz];
+  }
+}
+const round = (v: number) => Math.round(v * 1000) / 1000 + 0;
+
+/** The free spot closest to (x, z), or null if there is none nearby. `self` is the thing that moves there, if it is not new. */
+export function room(doc: Doc, kind: ThingKind, x: number, z: number, self = 0): Pt | null {
+  const { r } = THINGS[kind], far = len(x, z), k = far > EDGE ? EDGE / far : 1;
+  x *= k; z *= k;
+  const keep: { line: Line; d: number }[] = [];
+  for (const line of lines(doc.walls, x, z, ASIDE + HALF + r)) keep.push({ line, d: HALF + r + 0.002 });
+  for (const kind of ['path', 'brick'] as const) { const d = LANES[kind].bed + r * 0.5 + 0.002; for (const line of lines(doc.lanes.filter((l) => l.kind === kind), x, z, ASIDE + d)) keep.push({ line, d }); }
+  for (const t of doc.things) if (t.id !== self && len(t.x - x, t.z - z) < ASIDE + 3) keep.push({ line: [t.x, t.z, t.x, t.z], d: r + THINGS[t.kind].r + 0.002 });
+  for (let a = 0; a <= ASIDE; a += 0.1) for (let i = 0, n = a ? Math.ceil(6 + a * 20) : 1; i < n; i++) {
+    const p = round(x + a * Math.cos((i / n) * 2 * Math.PI)), q = round(z + a * Math.sin((i / n) * 2 * Math.PI));
+    if (len(p, q) <= EDGE + 0.01 && keep.every(({ line: [ax, az, bx, bz], d }) => distSeg2(p, q, ax, az, bx, bz) >= d * d)) return [p, q];
+  }
+  return null;
+}
+/** Put one down as close to the spot as there is room. Returns the same doc if there is none. */
+export function addThing(doc: Doc, kind: ThingKind, x: number, z: number): Doc {
+  const p = room(doc, kind, x, z);
+  return p ? { ...doc, nextId: doc.nextId + 1, things: [...doc.things, { id: doc.nextId, kind, x: p[0], z: p[1] }] } : doc;
+}
+/** A row of them along a stroke. */
+export function addRow(doc: Doc, kind: ThingKind, stroke: readonly Pt[]): Doc {
+  const { gap } = THINGS[kind];
+  let left = 0;
+  for (let i = 0; i < stroke.length; i++) {
+    const [x, z] = stroke[i];
+    if (!i) { doc = addThing(doc, kind, x, z); left = gap; continue; }
+    const [a, b] = stroke[i - 1], l = len(x - a, z - b);
+    let s = left;
+    for (; s <= l + 1e-6; s += gap) doc = addThing(doc, kind, a + ((x - a) * s) / l, b + ((z - b) * s) / l);
+    left = s - l;
+  }
+  return doc;
+}
+export function moveThing(doc: Doc, id: number, x: number, z: number): Doc {
+  const t = doc.things.find((q) => q.id === id), p = t && room(doc, t.kind, x, z, id);
+  return p && (p[0] !== t.x || p[1] !== t.z) ? { ...doc, things: doc.things.map((q) => (q === t ? { ...q, x: p[0], z: p[1] } : q)) } : doc;
+}
+export const removeThing = (doc: Doc, id: number): Doc => ({ ...doc, things: doc.things.filter((t) => t.id !== id) });
+
+/** Those that no wall has taken the place of. `near` lists the stretches of wall around a spot, if that is known already. */
+export function standing(doc: Doc, near?: (x: number, z: number, r: number) => readonly { ax: number; az: number; bx: number; bz: number }[]): readonly Thing[] {
+  return (doc.things ?? []).filter(({ x, z, kind }) => {
+    const d = HALF + THINGS[kind].slim;
+    if (near) return near(x, z, d).every((s) => distSeg2(x, z, s.ax, s.az, s.bx, s.bz) >= d * d);
+    for (const [ax, az, bx, bz] of lines(doc.walls, x, z, d)) if (distSeg2(x, z, ax, az, bx, bz) < d * d) return false;
+    return true;
+  });
+}
+
+/** How big a thing is, 1 being full size, and whether it has a roof over it. Trees and bushes next to a wall stay small enough not to touch it. */
+export interface Stature { readonly size: number; readonly indoors: boolean }
+/** Walls further from a tree than this do not matter to it. */
+export const SPREAD = HALF + 1.3;
+export function stature({ id, kind, x, z }: Thing, walls: readonly { ax: number; az: number; bx: number; bz: number }[], indoors: boolean): Stature {
+  if (!GREENS.includes(kind)) return { size: 1, indoors };
+  let d = SPREAD;
+  for (const s of walls) d = Math.min(d, Math.sqrt(distSeg2(x, z, s.ax, s.az, s.bx, s.bz)));
+  return { size: Math.min(0.85 + 0.25 * hash(id, 92), (d - HALF + 0.02) / THINGS[kind].crown), indoors };
+}
+
+/** The first thing on a line of sight from o in direction d, and how far along it is. */
+export function pickThing(doc: Doc, o: readonly [number, number, number], d: readonly [number, number, number]): { thing: Thing; t: number } | null {
+  let best: { thing: Thing; t: number } | null = null;
+  const flat = d[0] * d[0] + d[2] * d[2];
+  for (const thing of standing(doc)) {
+    const { h, wide } = THINGS[thing.kind], X = thing.x - o[0], Z = thing.z - o[2];
+    // Closest to its middle line, but no higher than its top and not under the ground.
+    let t = flat > 1e-9 ? (X * d[0] + Z * d[2]) / flat : 0;
+    if (Math.abs(d[1]) > 1e-9) { const a = (h - o[1]) / d[1], b = -o[1] / d[1]; t = Math.max(Math.min(a, b), Math.min(Math.max(a, b), t)); } else if (o[1] < 0 || o[1] > h) continue;
+    if (t > 0 && len(d[0] * t - X, d[2] * t - Z) <= wide && (!best || t < best.t)) best = { thing, t };
+  }
+  return best;
+}

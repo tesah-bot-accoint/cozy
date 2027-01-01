@@ -253,8 +253,9 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
         // The first and last one stand beside a hip. Their outer edge must not stick out far over it.
         if (!wide) for (const e of [0, k]) if (e === q || e === q + 1) free = Math.min(free, climb(f, list, i, Math.abs(e - 0.1) / k, run, most) + EDGE);
         if (free < 0.02) continue;
-        if (free < most) check.push(tiles.length, from);
         const hi = Math.min(most, free + 0.03 / run);
+        // One that rises less than that cannot stand out further either.
+        if (free < most && hi * rise > PROUD) check.push(tiles.length, from);
         const mid = (lo + hi) / 2, long = hi - lo, at = u0 + du * mid;
         tiles.push(
           x + ux * at - uz * run * mid, y + rise * mid, z + uz * at + ux * run * mid, ux, uz,
@@ -322,8 +323,10 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
   }
   for (let c = 0; c < check.length; c += 2) {
     if (c % 32 === 0) yield;
-    const k = check[c], [x, y, z, ux, uz, vx, vy, vz, w] = tiles.slice(k, k + 9), R = len(vx, vz) / 2 + w / 2, near: number[] = [];
-    for (let t = check[c + 1], o = t / 3 * 4; t < idx.length; t += 3, o += 4) if (box[o] < x + R && box[o + 1] > x - R && box[o + 2] < z + R && box[o + 3] > z - R) near.push(3 * idx[t], 3 * idx[t + 1], 3 * idx[t + 2]);
+    const k = check[c], x = tiles[k], y = tiles[k + 1], z = tiles[k + 2], ux = tiles[k + 3], uz = tiles[k + 4], vx = tiles[k + 5], vy = tiles[k + 6], vz = tiles[k + 7], w = tiles[k + 8];
+    // Its foot does not matter.
+    const mx = x + vx * 0.12, mz = z + vz * 0.12, R = len(vx, vz) * 0.38 + w / 2, near: number[] = [];
+    for (let t = check[c + 1], o = t / 3 * 4; t < idx.length; t += 3, o += 4) if (box[o] < mx + R && box[o + 1] > mx - R && box[o + 2] < mz + R && box[o + 3] > mz - R) near.push(3 * idx[t], 3 * idx[t + 1], 3 * idx[t + 2]);
     const height = (px: number, pz: number) => {
       let top = -Infinity;
       for (let t = 0; t < near.length; t += 3) {
@@ -334,9 +337,11 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       }
       return top;
     };
+    const WHOLE_TILE = 2;
     const fit = (at: number, x: number, z: number, w: number, often: number) => {
       const out = (g: number, side: number) => { const e = g - 0.5, X = x + vx * e + ux * side * w, Z = z + vz * e + uz * side * w, h = height(X, Z); return h > -Infinity ? y + vy * e - h - PROUD : 0; };
       const left = out(1, -0.49), right = out(1, 0.49), over = Math.max(left, right);
+      if (over <= 0 && often === WHOLE_TILE) return;
       // A little too long: lay it down over the ridge.
       if (over > 0 && over < PROUD) { [x, y - over / 2, z, ux, uz, vx, vy - over, vz, w].forEach((n, i) => { tiles[at + i] = n; }); return; }
       if (often && left > 0 !== right > 0) {
@@ -351,7 +356,7 @@ function* build(key: string, rim: Path): Generator<void, Roof> {
       const e = (g - 1) / 2;
       [x + vx * e, y + vy * e, z + vz * e, ux, uz, vx * g, vy * g, vz * g, w].forEach((n, i) => { tiles[at + i] = n; });
     };
-    fit(k, x, z, w, 2);
+    fit(k, x, z, w, WHOLE_TILE);
   }
   return { key, outline: base, surface: { v: new Float32Array(v), i: new Uint32Array(idx) }, tiles: new Float32Array(tiles) };
 }

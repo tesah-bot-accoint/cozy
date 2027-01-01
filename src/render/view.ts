@@ -5,9 +5,12 @@ import type { TileMesh, World } from '../core/world.ts';
 import { STRIDE } from '../core/stones.ts';
 import { WORLD_RADIUS } from '../core/constants.ts';
 import { stoneMaterial } from './materials.ts';
+import { setEvening } from './evening.ts';
+import { LaneLayer } from './lanes.ts';
 import { OpeningLayer } from './openings.ts';
 import { growth, PlantLayer } from './plants.ts';
 import { RoofLayer } from './roofs.ts';
+import { ThingLayer } from './things.ts';
 
 /** The meshes of one World. Worlds waiting in the pool keep theirs, hidden. */
 class Layer {
@@ -18,10 +21,14 @@ class Layer {
   readonly roofs = new RoofLayer(this.attic);
   readonly openings = new OpeningLayer(this.group);
   readonly plants = new PlantLayer(this.group);
+  readonly lanes = new LaneLayer(this.group);
+  readonly things = new ThingLayer(this.group);
   constructor() { this.group.add(this.attic); }
 }
 
-const HAZE = new THREE.Color('#d8cfe0');
+/** Colours and strengths of the light. */
+const DAY = { haze: new THREE.Color('#d8cfe0'), sun: new THREE.Color('#ffe0bd'), sunlight: 3.3, sky: new THREE.Color('#cfd4ff'), skylight: 1.7 };
+const EVENING: typeof DAY = { haze: new THREE.Color('#4b4a78'), sun: new THREE.Color('#b9b4ee'), sunlight: 0.9, sky: new THREE.Color('#b3a9d6'), skylight: 0.95 };
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -33,7 +40,18 @@ export class View {
   onFrame = () => {};
   private stoneMat = stoneMaterial();
   private sun = new THREE.DirectionalLight('#ffe0bd', 3.3);
+  private sky = new THREE.HemisphereLight(DAY.sky, '#8a9a72', DAY.skylight);
   private dirty = true;
+  private late = false;
+  /** Is it evening, with lamps and windows lit? Only the picture changes. */
+  get evening() { return this.late; }
+  set evening(on: boolean) {
+    this.late = on;
+    const c = on ? EVENING : DAY;
+    (this.scene.background as THREE.Color).copy(c.haze); this.scene.fog!.color.copy(c.haze);
+    this.sun.color.copy(c.sun); this.sun.intensity = c.sunlight; this.sky.color.copy(c.sky); this.sky.intensity = c.skylight;
+    setEvening(on); this.redraw();
+  }
   private off = false;
   /** Are the roofs lifted off, to see and build inside? Only the picture changes: the houses keep their roofs. */
   get lifted() { return this.off; }
@@ -48,9 +66,9 @@ export class View {
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
     growth.instant = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.scene.background = HAZE;
-    this.scene.fog = new THREE.Fog(HAZE, 60, 170);
-    this.scene.add(new THREE.HemisphereLight('#cfd4ff', '#8a9a72', 1.7));
+    this.scene.background = DAY.haze.clone();
+    this.scene.fog = new THREE.Fog(DAY.haze.clone(), 60, 170);
+    this.scene.add(this.sky);
     this.sun.position.set(-17, 24, 13);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(3072, 3072);
@@ -120,6 +138,8 @@ export class View {
     const news = world.takeNews();
     for (const t of news.tiles) this.stoneTile(layer, t, world.meshes.get(t));
     if (news.roofs) layer.roofs.show(world.roofs());
+    if (news.things) layer.things.show(world);
+    if (news.lanes.size) layer.lanes.show(world, news.lanes);
     if (news.openings) layer.openings.show(world.openings());
     if (news.meadow) layer.plants.meadow(world.meadow, world);
     else for (const t of news.plants) layer.plants.ground(t, world);

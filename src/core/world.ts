@@ -7,10 +7,12 @@
 // wall's footprint. Cells cannot overlap and leave no holes, whatever is drawn.
 import { ctUnion, fromPath, regions, SCALE, toPath } from './clip.ts';
 import { COURSES, COURSE_Y, GAP, GRID_HALF, HALF, MIN_SEED, REACH, STONE_LENGTH, TILE } from './constants.ts';
-import { emptyDoc, type Doc, type Wall } from './doc.ts';
+import { emptyDoc, type Doc, type Thing, type Wall } from './doc.ts';
 import { clipHalfPlane, cutRegion, distSeg2, inRing, len, ringArea, shortSort, uniteRegions, type Ring } from './geom.ts';
 import { hash } from './rng.ts';
 import { openOpenings, type Opening } from './openings.ts';
+import { LaneMap, onLane, pave, pieces, type Paving, type PavingPiece } from './lanes.ts';
+import { SPREAD, standing, stature, THINGS, type Stature } from './things.ts';
 import { climb, growGround, IVY_REACH, LEAF, meadow, roots, type Ground, type Meadow, type Plant, type Root } from './plants.ts';
 import { NT, Rooms } from './rooms.ts';
 import { Roofs, type Roof } from './roof.ts';
@@ -68,6 +70,15 @@ export class World {
     return out;
   }
 
+  /** Bricks and stepping stones per tile. */
+  readonly lanes = new Map<number, Paving>();
+  private laneMap = new LaneMap();
+  private thingList: readonly Thing[] = [];
+  /** Lamps and the like, without those that a wall has taken the place of. */
+  things(): readonly Thing[] { return this.thingList; }
+  private statures = new Map<Thing, Stature>();
+  stature(t: Thing): Stature { return this.statures.get(t)!; }
+  paving(): PavingPiece[] { return [...this.lanes.keys()].sort((a, b) => a - b).flatMap((t) => pieces(this.lanes.get(t)!)); }
   roofs(): readonly Roof[] { return this.roofList; }
   openings(): readonly Opening[] { return this.openList; }
   plants(): Plant[] {
@@ -93,11 +104,11 @@ export class World {
 
   // ---- update --------------------------------------------------------------
   /** Work still to do. It survives from one doc to the next, so an edit can be spread over frames. */
-  private todo = { low: new Set<Seed>(), high: new Set<Seed>(), tiles: new Set<number>(), ground: new Set<number>(), roofs: false, plants: new Set<number>(), ivy: new Set<number>() };
+  private todo = { low: new Set<Seed>(), high: new Set<Seed>(), tiles: new Set<number>(), ground: new Set<number>(), roofs: false, plants: new Set<number>(), ivy: new Set<number>(), lanes: new Set<number>() };
   private job: Generator<void> | null = null;
   /** What changed since it was last asked: stone tiles to show again, and whether roofs did. */
-  private news = { tiles: new Set<number>(), roofs: false, openings: false, meadow: true, plants: new Set<number>(), ivy: new Set<number>() };
-  takeNews() { const n = this.news; this.news = { tiles: new Set(), roofs: false, openings: false, meadow: false, plants: new Set(), ivy: new Set() }; return n; }
+  private news = { tiles: new Set<number>(), roofs: false, openings: false, meadow: true, plants: new Set<number>(), ivy: new Set<number>(), lanes: new Set<number>(), things: false };
+  takeNews() { const n = this.news; this.news = { tiles: new Set(), roofs: false, openings: false, meadow: false, plants: new Set(), ivy: new Set(), lanes: new Set(), things: false }; return n; }
 
   setDoc(doc: Doc) { this.begin(doc); this.run(); }
 
@@ -119,7 +130,10 @@ export class World {
       this.meadow = meadow(doc.seed); this.news.meadow = true;
       for (const k of ['grass', 'flowers'] as const) this.up[k] = new Uint8Array(this.meadow[k].x.length).fill(1);
       for (let t = 0; t < NT * NT; t++) todo.plants.add(t);
+      for (const t of this.laneMap.used()) todo.lanes.add(t);
     }
+    // Scenes from before there were roads have no list of them.
+    this.laneMap.update(doc.lanes ?? [], (t) => { todo.lanes.add(t); todo.plants.add(t); });
     const next = new Set<number>();
     for (const w of doc.walls) next.add(w.id);
     for (const w of [...this.walls.values()]) if (!next.has(w.wall.id)) this.replaceWall(w, null, segsChanged, seedsIn, seedsOut);
@@ -130,6 +144,9 @@ export class World {
       const old = this.walls.get(w.id), cuts = at.get(w.id) ?? [];
       if (old?.wall !== w || old.cuts !== cutsKey(cuts)) this.replaceWall(old ?? null, w, segsChanged, seedsIn, seedsOut, cuts);
     }
+    const gone = new Set(this.thingList), things = standing(doc, (x, z, r) => this.gather(x, z, r)), changed = things.filter((t) => !gone.delete(t));
+    this.thingList = things;
+    for (const t of [...changed, ...gone]) { this.news.things = true; tilesNear(t.x, t.z, t.x, t.z, THINGS[t.kind].foot + 0.3, (k) => todo.plants.add(k)); }
     // Openings that came, went or moved.
     const had = new Map(this.openList.map((o) => [openingKey(o), o])), moved: Opening[] = [];
     this.openList = list.map((o) => { const k = openingKey(o), p = had.get(k); had.delete(k); if (!p) moved.push(o); return p ?? o; });
@@ -169,8 +186,23 @@ export class World {
       this.roofList = yield* this.roofer.update(this.rooms.list);
       this.todo.roofs = false; this.news.roofs = true;
     }
-    const { plants, ivy } = this.todo;
-    const g: Ground = { doc: this.doc, openings: this.openList, enclosed: (x, z) => this.rooms.enclosed(x, z), near: (x, z, r) => this.gather(x, z, r) };
+    const had = this.statures;
+    this.statures = new Map();
+    for (const t of this.thingList) {
+      const was = had.get(t), now = stature(t, this.gather(t.x, t.z, SPREAD), this.rooms.enclosed(t.x, t.z));
+      if (was?.size === now.size && was.indoors === now.indoors) this.statures.set(t, was); else { this.statures.set(t, now); this.news.things = true; }
+    }
+    const { plants, ivy, lanes } = this.todo;
+    for (const t of lanes) {
+      const p = pave(this.doc.seed, this.laneMap.at(t), t);
+      if (p) this.lanes.set(t, p); else this.lanes.delete(t);
+      lanes.delete(t); this.news.lanes.add(t); yield;
+    }
+    const g: Ground = { doc: this.doc, openings: this.openList, enclosed: (x, z) => this.rooms.enclosed(x, z), near: (x, z, r) => this.gather(x, z, r),
+      taken: (t) => {
+        const s = this.laneMap.at(t), cx = (Math.floor(t / NT) + 0.5) * TILE - GRID_HALF, cz = ((t % NT) + 0.5) * TILE - GRID_HALF, near = this.thingList.filter((q) => Math.max(Math.abs(q.x - cx), Math.abs(q.z - cz)) < TILE / 2 + THINGS[q.kind].foot + 0.3);
+        return s.length || near.length ? (x, z, r) => onLane(s, x, z, r) || near.some((q) => len(q.x - x, q.z - z) < THINGS[q.kind].foot + r) : null;
+      } };
     for (const t of plants) {
       const a = growGround(g, this.meadow.grass, this.up.grass, t), b = growGround(g, this.meadow.flowers, this.up.flowers, t);
       if (a || b) this.news.plants.add(t);

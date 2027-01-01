@@ -6,14 +6,22 @@ export interface Wall { readonly id: number; readonly pts: readonly Pt[]; readon
 export type OpeningKind = 'door' | 'window';
 /** s is the distance along the wall to the middle of the opening. */
 export interface OpeningRef { readonly id: number; readonly wall: number; readonly s: number; readonly kind: OpeningKind }
+/** Stepping stones, or a road of brick. */
+export type LaneKind = 'path' | 'brick';
+export interface Lane { readonly id: number; readonly kind: LaneKind; readonly pts: readonly Pt[]; readonly closed: boolean }
+/** Something that stands on the board by itself. */
+export type ThingKind = 'lamp' | 'tree' | 'bush' | 'flowers';
+export interface Thing { readonly id: number; readonly kind: ThingKind; readonly x: number; readonly z: number }
 export interface Doc {
   readonly seed: number;
   readonly nextId: number;
   readonly walls: readonly Wall[];
   readonly openings: readonly OpeningRef[];
+  readonly lanes: readonly Lane[];
+  readonly things: readonly Thing[];
 }
 
-export const emptyDoc = (seed: number): Doc => ({ seed, nextId: 1, walls: [], openings: [] });
+export const emptyDoc = (seed: number): Doc => ({ seed, nextId: 1, walls: [], openings: [], lanes: [], things: [] });
 
 export function addWall(doc: Doc, pts: Pt[], closed: boolean): Doc {
   return { ...doc, nextId: doc.nextId + 1, walls: [...doc.walls, { id: doc.nextId, pts, closed }] };
@@ -31,4 +39,10 @@ export function addOpening(doc: Doc, wall: number, s: number, kind: OpeningKind)
 }
 export function removeOpening(doc: Doc, id: number): Doc {
   return { ...doc, openings: doc.openings.filter((o) => o.id !== id) };
+}
+export function addLane(doc: Doc, kind: LaneKind, pts: readonly Pt[], closed: boolean): Doc {
+  return { ...doc, nextId: doc.nextId + 1, lanes: [...doc.lanes, { id: doc.nextId, kind, pts, closed }] };
+}
+export function removeLane(doc: Doc, id: number): Doc {
+  return { ...doc, lanes: doc.lanes.filter((l) => l.id !== id) };
 }
