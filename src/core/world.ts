@@ -41,14 +41,18 @@ const PHASE = [0.5, 0];
 const BUCKET = 2, NB = (GRID_HALF * 2) / BUCKET;
 const bucket = (v: number) => Math.max(0, Math.min(NB - 1, Math.floor((v + GRID_HALF) / BUCKET)));
 export const tileOf = (x: number, z: number) => Math.floor((x + GRID_HALF) / TILE) * NT + Math.floor((z + GRID_HALF) / TILE);
+/** Most of the land is empty. All of that shares this list, which stays empty. */
+const NONE: never[] = [];
+/** The list in this spot, to be written to. */
+const own = <T>(grid: T[][], i: number): T[] => (grid[i] === NONE ? (grid[i] = []) : grid[i]);
 let uid = 0;
 const before = (a: Seed, b: Seed) => a.w - b.w || a.i - b.i;
 
 export class World {
   doc: Doc = emptyDoc(0);
   private walls = new Map<number, WallRT>();
-  private segGrid: Seg[][] = Array.from({ length: NB * NB }, () => []);
-  private seedGrid: Seed[][][] = Array.from({ length: NC }, () => Array.from({ length: NB * NB }, () => []));
+  private segGrid: Seg[][] = new Array(NB * NB).fill(NONE);
+  private seedGrid: Seed[][][] = Array.from({ length: NC }, () => new Array(NB * NB).fill(NONE));
   private tileSeeds = new Map<number, Set<Seed>>();
   readonly meshes = new Map<number, TileMesh>();
   readonly rooms = new Rooms();
@@ -265,7 +269,7 @@ export class World {
         const p = u[i], q = v[i];
         if (p && q && p.x === q.x && p.z === q.z && p.i === q.i) { v[i] = p; continue; }
         if (p) { const g = this.seedGrid[c][bucket(p.x) * NB + bucket(p.z)]; g.splice(g.indexOf(p), 1); seedsOut.push(p); }
-        if (q) { this.seedGrid[c][bucket(q.x) * NB + bucket(q.z)].push(q); seedsIn.push(q); }
+        if (q) { own(this.seedGrid[c], bucket(q.x) * NB + bucket(q.z)).push(q); seedsIn.push(q); }
       }
     }
     if (old?.wall !== wall) {
@@ -277,7 +281,7 @@ export class World {
 
   private segBuckets(s: Seg, f: (g: Seg[]) => void) {
     const x1 = bucket(Math.max(s.ax, s.bx)), z1 = bucket(Math.max(s.az, s.bz));
-    for (let i = bucket(Math.min(s.ax, s.bx)); i <= x1; i++) for (let j = bucket(Math.min(s.az, s.bz)); j <= z1; j++) f(this.segGrid[i * NB + j]);
+    for (let i = bucket(Math.min(s.ax, s.bx)); i <= x1; i++) for (let j = bucket(Math.min(s.az, s.bz)); j <= z1; j++) f(own(this.segGrid, i * NB + j));
   }
 
   /** Split a path into short segments and place its seeds. */
