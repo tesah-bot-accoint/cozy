@@ -14,3 +14,14 @@ for (const [width, height] of [[360, 640], [390, 844], [320, 568], [640, 360], [
     }
   });
 }
+
+for (const [width, height] of [[320, 568], [360, 640], [667, 375]]) {
+  test(`no hint hides a button at ${width} by ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height }); await open(page);
+    for (const id of ['build', 'move', 'erase', 'path', 'brick', 'lamp', 'tree', 'bush', 'flowers', 'animal', 'person']) {
+      await page.click(`#tool-${id}`);
+      const over = await page.evaluate(() => { const h = document.querySelector('#hint')!.getBoundingClientRect(); return [...document.querySelectorAll('button')].filter((b) => { const r = b.getBoundingClientRect(); return r.right > h.left + 1 && r.left < h.right - 1 && r.bottom > h.top + 1 && r.top < h.bottom - 1; }).map((b) => b.id); });
+      expect(over, id).toEqual([]);
+    }
+  });
+}

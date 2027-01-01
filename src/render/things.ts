@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Thing } from '../core/doc.ts';
 import { hash } from '../core/rng.ts';
-import { POTTED } from '../core/things.ts';
+import { POTTED, shapeOf } from '../core/things.ts';
 import type { World } from '../core/world.ts';
 import { forget, lampGlass, nightOnly, spotTexture } from './evening.ts';
 import { pot, POT_H, SHAPES } from './greens.ts';
@@ -63,7 +63,7 @@ export class ThingLayer {
     for (const t of world.things()) {
       if (t.kind === 'lamp') { sort(LAMP, t); continue; }
       if (!isGreen(t.kind)) continue;
-      const { size, indoors } = world.stature(t), shapes = SHAPES[t.kind], m = greens.get(shapes[Math.floor(hash(t.id, 93) * shapes.length)])!;
+      const { size, indoors } = world.stature(t), shapes = SHAPES[t.kind], m = greens.get(shapes[shapeOf(t)])!;
       if (indoors) { sort(POT, t, t.kind === 'tree' ? 1.15 : 1); sort(m, t, size * POTTED, t.kind === 'flowers' ? POT_H - 0.03 : POT_H); } else sort(m, t, size);
     }
     const add = (o: THREE.Object3D) => { this.parent.add(o); this.shown.push(o); };

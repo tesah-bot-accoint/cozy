@@ -12,11 +12,11 @@ export const THINGS: Record<ThingKind, { r: number; foot: number; h: number; wid
   tree: { r: 1.15, foot: 0.25, h: 3.6, wide: 0.6, gap: 2.8, crown: 1.1, slim: 0.45 },
   bush: { r: 0.55, foot: 0.45, h: 0.95, wide: 0.5, gap: 1.25, crown: 0.58, slim: 0.25 },
   flowers: { r: 0.45, foot: 0.45, h: 0.45, wide: 0.45, gap: 1, crown: 0.48, slim: 0.2 },
-  cat: { r: 0.3, foot: 0, h: 0.5, wide: 0.3, gap: 1.6, crown: 0.3, slim: 0.2 },
-  dog: { r: 0.36, foot: 0, h: 0.65, wide: 0.36, gap: 1.8, crown: 0.36, slim: 0.25 },
-  hen: { r: 0.25, foot: 0, h: 0.45, wide: 0.27, gap: 1.4, crown: 0.25, slim: 0.17 },
-  sheep: { r: 0.48, foot: 0, h: 0.9, wide: 0.45, gap: 2.2, crown: 0.48, slim: 0.33 },
-  rabbit: { r: 0.25, foot: 0, h: 0.45, wide: 0.27, gap: 1.4, crown: 0.25, slim: 0.17 },
+  cat: { r: 0.38, foot: 0, h: 0.5, wide: 0.3, gap: 1.6, crown: 0.3, slim: 0.2 },
+  dog: { r: 0.6, foot: 0, h: 0.65, wide: 0.36, gap: 1.8, crown: 0.36, slim: 0.25 },
+  hen: { r: 0.34, foot: 0, h: 0.45, wide: 0.27, gap: 1.4, crown: 0.25, slim: 0.17 },
+  sheep: { r: 0.56, foot: 0, h: 0.9, wide: 0.45, gap: 2.2, crown: 0.48, slim: 0.33 },
+  rabbit: { r: 0.3, foot: 0, h: 0.45, wide: 0.27, gap: 1.4, crown: 0.25, slim: 0.17 },
   person: { r: 0.34, foot: 0, h: 1.5, wide: 0.34, gap: 1.8, crown: 0.34, slim: 0.24 },
 };
 export const KINDS = Object.keys(THINGS) as ThingKind[];
@@ -26,6 +26,14 @@ export const POTTED = 0.5;
 export const ANIMALS: readonly ThingKind[] = ['cat', 'dog', 'hen', 'sheep', 'rabbit'];
 /** Those that stroll around the place where they were put. */
 export const WALKERS: readonly ThingKind[] = [...ANIMALS, 'person'];
+/** How far the figure of an animal or a person reaches from its middle, nose and tail included. */
+export const FIGURE: Partial<Record<ThingKind, number>> = Object.fromEntries(WALKERS.map((k) => [k, THINGS[k].r]));
+/** Trees, bushes and flower beds come in several shapes. */
+const FORMS: Partial<Record<ThingKind, number>> = { tree: 4, bush: 3, flowers: 3 };
+export const FIR = 3;
+export const shapeOf = (t: Thing): number => Math.floor(hash(t.id, 93) * (FORMS[t.kind] ?? 1));
+/** How wide it is at the height of a person, full grown. A fir has branches down to the ground. */
+export const spread = (kind: ThingKind, shape: number): number => (kind === 'tree' ? (shape === FIR ? 1 : 0.3) : kind === 'bush' ? 0.64 : kind === 'flowers' ? 0.53 : THINGS[kind].foot);
 /** How far a thing may step aside to find room. */
 const ASIDE = 1.9;
 const EDGE = WORLD_RADIUS - 0.5;

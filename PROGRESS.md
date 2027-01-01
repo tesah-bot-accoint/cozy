@@ -268,6 +268,15 @@ Checking all those tiles first cost 1.3 ms per edit (each looked through the who
 The bar on the left grew and covered where strokes began in my own lamp and road tests; those strokes or the camera moved, the checks are the same.
 One of my tests took over 20 seconds per kind of thing because it checked every blade of grass by itself; it now checks the smallest distance once.
 
+### Whole-app review (thirty-third review: greenery, animals, people)
+Found, each now in `tests/app27.breaker.test.ts`, `e2e/breaker33.spec.ts` or `e2e/phone.spec.ts`:
+- Serious: after a reload, doors, windows and sometimes grass were not drawn if the scene had a tree, bush or flowers. Cause: the picture is brought up to date while an edit is still being worked out, and the sizes of trees were not known yet, which stopped the drawing half way. Sizes are now worked out when asked for. My tests had compared scenes, not what is drawn; the new one counts what is on the screen after a real reload, and fails without the fix.
+- When a walk changed, whoever was out slid to the new one, through walls, at up to 13 m/s. Now they turn and walk home at their own pace. If the way is blocked they vanish in a blink and turn up at home.
+- Noses of dogs, cats and hens went into walls. Everyone now has the room that their figure needs (measured from the models), and one without room to walk stands along the wall.
+- They walked through the low branches of firs. They go around now.
+- On the smallest phones the hint covered the Person button: two columns there.
+Left as they are, see Choices: a road drawn over things, putting people on a road, a wall over someone's home.
+
 ### 7 to 11. Roads, lamps, greenery, animals, people
 Round 1 of each, tests first and seen to fail.
 Roads: bricks and stones lie on fixed patterns across the board, and a road only decides which are there. So roads that cross or overlap can never have bricks on top of each other.
@@ -343,3 +352,5 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 - One Animal button: each press brings the next one (cat, dog, hen, sheep, rabbit).
 - Animals and people stay within 3.4 m of where they were put and never open doors. What they do is not saved, only where they live. They stand still for those who asked their computer for less motion.
 - With the roofs on, nothing can be put under or behind them. A moved thing waits at the last spot in sight.
+- A road drawn where a tree, lamp or flower bed stands runs around its foot; nothing is taken away. New things step aside from roads, people and animals too, but they do walk across them.
+- A wall drawn over the home of an animal or a person takes its place, as with all things; it comes back when the wall goes.

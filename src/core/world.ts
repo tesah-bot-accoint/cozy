@@ -13,7 +13,7 @@ import { hash } from './rng.ts';
 import { openOpenings, type Opening } from './openings.ts';
 import { LaneMap, onLane, pave, pieces, type Paving, type PavingPiece } from './lanes.ts';
 import { SPREAD, standing, stature, THINGS, type Stature } from './things.ts';
-import { plan, ROAM, type Route } from './walkers.ts';
+import { homeward, plan, ROAM, type Route } from './walkers.ts';
 import { climb, growGround, IVY_REACH, LEAF, meadow, roots, type Ground, type Meadow, type Plant, type Root } from './plants.ts';
 import { NT, Rooms } from './rooms.ts';
 import { Roofs, type Roof } from './roof.ts';
@@ -83,13 +83,17 @@ export class World {
   route(t: Thing): Route {
     if (this.planned.walls !== this.doc.walls || this.planned.things !== this.thingList) { this.routes.clear(); this.planned = { walls: this.doc.walls, things: this.thingList }; }
     let r = this.routes.get(t);
-    if (!r) this.routes.set(t, (r = plan(this.doc.seed, t, this.thingList, [...new Set(this.gather(t.x, t.z, ROAM + 0.8))])));
+    if (!r) this.routes.set(t, (r = plan(this.doc.seed, t, this.thingList, (q) => this.stature(q).size, this.wallsNear(t.x, t.z, ROAM + 1))));
     return r;
   }
+  /** Could it walk straight home from there? */
+  clearHome(t: Thing, { x, z }: { x: number; z: number }): boolean { return homeward(t, x, z, this.thingList, (q) => this.stature(q).size, this.wallsNear(t.x, t.z, ROAM + 1)); }
   /** Walls around a spot, as straight pieces of their middle line. */
   wallsNear(x: number, z: number, r: number): readonly { ax: number; az: number; bx: number; bz: number }[] { return [...new Set(this.gather(x, z, r))]; }
   private statures = new Map<Thing, Stature>();
-  stature(t: Thing): Stature { return this.statures.get(t)!; }
+  /** While an edit is still being worked out, what can be said so far. */
+  stature(t: Thing): Stature { return this.statures.get(t) ?? this.sizeUp(t); }
+  private sizeUp(t: Thing): Stature { return stature(t, this.gather(t.x, t.z, SPREAD), this.rooms.enclosed(t.x, t.z)); }
   paving(): PavingPiece[] { return [...this.lanes.keys()].sort((a, b) => a - b).flatMap((t) => pieces(this.lanes.get(t)!)); }
   roofs(): readonly Roof[] { return this.roofList; }
   openings(): readonly Opening[] { return this.openList; }
@@ -201,7 +205,7 @@ export class World {
     const had = this.statures;
     this.statures = new Map();
     for (const t of this.thingList) {
-      const was = had.get(t), now = stature(t, this.gather(t.x, t.z, SPREAD), this.rooms.enclosed(t.x, t.z));
+      const was = had.get(t), now = this.sizeUp(t);
       if (was?.size === now.size && was.indoors === now.indoors) this.statures.set(t, was); else { this.statures.set(t, now); this.news.things = true; }
     }
     const { plants, ivy, lanes } = this.todo;
