@@ -7,6 +7,7 @@ import { WorldPool } from '../core/pool.ts';
 import { warmUp } from '../core/warmup.ts';
 import { COURSE_Y, HALF, WALL_HEIGHT } from '../core/constants.ts';
 import type { View } from '../render/view.ts';
+import { trace, type Sample } from './sketch.ts';
 import { History } from './history.ts';
 
 export type Tool = 'build' | 'move' | 'erase';
@@ -16,9 +17,9 @@ const SHAKY_CLICK = 18;
 /** Milliseconds of building per frame. Anything longer continues in the next frame. */
 const SLICE = 6;
 
-interface Gesture { id: number; x: number; y: number; moved: boolean; base: Doc; stroke: Pt[]; /** Where it went down on a wall. */ hit: Hit | null;
+interface Gesture { id: number; x: number; y: number; moved: boolean; base: Doc; /** Everywhere the pointer went. */ stroke: Sample[]; /** Where it went down on a wall. */ hit: Hit | null;
   /** Has the pointer left the wall it started on? */ away: boolean;
-  /** Now in front of a wall: where, and how long the stroke was before that. */ over: { at: Hit; length: number } | null;
+  /** The wall the pointer is in front of now, if any. */ over: Hit | null;
   grab: Pt | null; last: Pt | null }
 export interface Hit { wall: number; s: number; x: number; y: number; z: number }
 
@@ -147,11 +148,11 @@ export class Editor {
     if (this.g) { this.cancel(); return; } // a second finger means "move the camera"
     if (e.button !== 0 || (e.pointerType === 'touch' && !e.isPrimary)) return;
     // What a roof hides can be neither moved nor erased. Drawing may still start there.
-    const seen = this.pick(e.clientX, e.clientY), hit = seen && this.tool !== 'build' && this.behindRoof(e.clientX, e.clientY, seen) ? null : seen, p = this.view.onPlane(e.clientX, e.clientY);
+    const seen = this.pick(e.clientX, e.clientY), hit = seen && this.tool !== 'build' && this.behindRoof(e.clientX, e.clientY, seen) ? null : seen, start = this.sample(e);
     this.view.canvas.setPointerCapture(e.pointerId);
     this.g = {
       id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, base: this.doc, hit, away: !hit, over: null,
-      stroke: hit ? [[hit.x, hit.z]] : p ? [p] : [], grab: hit && this.view.onPlane(e.clientX, e.clientY, hit.y), last: null,
+      stroke: [start], grab: hit && this.view.onPlane(e.clientX, e.clientY, hit.y), last: null,
     };
   }
 
@@ -170,23 +171,24 @@ export class Editor {
     this.pending = e;
   }
 
-  /**
-   * Add the pointer's position to the stroke. The pointer is on the ground, except in front of a
-   * wall: there the ground it points at is hidden behind that wall. If the stroke ends there it
-   * joins the wall; if it moves on, it was only passing by.
-   */
+  private sample(e: PointerEvent): Sample {
+    const { origin: o, direction: d } = this.view.rayAt(e.clientX, e.clientY), f = this.view.forward();
+    return { sx: e.clientX, sy: e.clientY, o: [o.x, o.y, o.z], d: [d.x, d.y, d.z], ahead: d.dot(f) };
+  }
+
+  /** Add the pointer's position to the stroke. If the stroke ends in front of a wall it joins that wall; if it moves on, it was only passing by. */
   private sketch(g: Gesture, e: PointerEvent) {
-    const at = this.pick(e.clientX, e.clientY, g.base.nextId);
-    if (!g.away) { if (at && at.wall === g.hit!.wall) { g.over = { at, length: 1 }; return; } g.away = true; }
-    if (!at) g.over = null; else if (g.over) g.over.at = at; else g.over = { at, length: g.stroke.length };
-    const p = this.view.onPlane(e.clientX, e.clientY), l = g.stroke[g.stroke.length - 1];
-    if (p && (!l || Math.hypot(p[0] - l[0], p[1] - l[1]) > 0.03)) g.stroke.push(p);
+    g.over = this.pick(e.clientX, e.clientY, g.base.nextId);
+    if (!g.away) { if (g.over && g.over.wall === g.hit!.wall) return; g.away = true; }
+    const l = g.stroke[g.stroke.length - 1];
+    if (l.sx !== e.clientX || l.sy !== e.clientY) g.stroke.push(this.sample(e));
   }
 
   /** The doc as it would be if the gesture ended now. */
   private result(g: Gesture): Doc {
     if (this.tool === 'move') return g.hit && g.grab && g.last ? dragWall(g.base, g.hit.wall, g.hit.s, g.last[0] - g.grab[0], g.last[1] - g.grab[1]) : g.base;
-    const stroke = g.over ? [...g.stroke.slice(0, g.over.length), [g.over.at.x, g.over.at.z] as Pt] : g.stroke;
+    // Still on the wall it started on: along that wall.
+    const stroke: Pt[] = !g.away && g.over ? [[g.hit!.x, g.hit!.z], [g.over.x, g.over.z]] : trace(g.stroke, g.hit?.y ?? 0, g.over?.y ?? 0);
     const p = strokeToPath(stroke, g.base);
     return p ? addWall(g.base, p.pts, p.closed) : g.base;
   }

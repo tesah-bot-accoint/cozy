@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { circle, draw, open, settle, stones, toScreen, walls } from './app.ts';
 
 test('dragging draws straight, curved and crossing walls', async ({ page }) => {
@@ -101,4 +101,54 @@ test('shortcuts work with a keyboard that has no Latin letters', async ({ page }
   await press('ь', 'KeyM'); expect(await page.evaluate(() => window.cozy.editor.tool)).toBe('move');
   // A Latin layout decides for itself which key is Z.
   await press('y', 'KeyZ', true); expect(await walls(page)).toBe(1);
+});
+/** Look from here, then drag from one spot (x, height, z) to the next, by a hand that shakes a little. */
+async function from(page: Page, eye: number[]) {
+  await page.evaluate((e) => { const c = window.cozy.view.camera; c.position.set(e[0], e[1], e[2]); c.lookAt(0, 0.8, 0); c.updateMatrixWorld(); }, eye);
+}
+async function drag3(page: Page, spots: number[][], shake = 1) {
+  const p = await page.evaluate((q) => q.map(([x, y, z]) => window.cozy.view.toScreen(x, y, z)), spots);
+  await page.mouse.move(p[0][0], p[0][1]); await page.mouse.down();
+  for (let i = 1; i < p.length; i++) for (let k = 1; k <= 25; k++) {
+    const t = k / 25, j = k < 25 ? shake : 0;
+    await page.mouse.move(p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t + j * Math.sin(k * 1.3), p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t + j * Math.cos(k * 1.7));
+  }
+  await page.mouse.up();
+}
+const newest = (page: Page) => page.evaluate(() => window.cozy.editor.doc.walls.at(-1)!.pts.map((p) => [p[0], p[1]]));
+/** How far the wall strays from the line through these corners. */
+const strays = (pts: number[][], c: number[][]) => Math.max(...pts.map(([x, z]) => Math.min(...c.slice(1).map((b, i) => {
+  const a = c[i], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz)));
+  return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
+}))));
+
+test('a wall drawn from the face or top of another one is straight, and closes the house', async ({ page }) => {
+  test.setTimeout(240_000);
+  await open(page);
+  const bad: string[] = [];
+  for (const [name, eye] of [['default', [11, 13, 19]], ['front', [0, 9, 18]], ['low', [4, 4, 16]], ['side', [5, 14, 18]]] as [string, number[]][]) for (const y of [0.05, 0.6, 1.2, 1.8, 2.38]) {
+    await page.evaluate(() => { const e = window.cozy.editor; e.reset(); e.commit({ ...e.doc, nextId: 2, walls: [{ id: 1, pts: [[-3, 2], [-3, -2], [3, -2], [3, 2]], closed: false }] }); });
+    await from(page, eye);
+    // At the top the pointer is on the crown of the wall, lower down on the round end of it.
+    const z = y > 2 ? 2 : 2.2;
+    await drag3(page, [[-3, y, z], [3, y, z]]);
+    const pts = await newest(page), off = strays(pts, [[-3, 2.1], [3, 2.1]]), roofs = await page.evaluate(() => { window.cozy.editor.finish(); return window.cozy.editor.world.roofs().length; });
+    if (off > 0.35 || roofs !== 1) bad.push(`${name} ${y}: ${off.toFixed(2)} m off, ${roofs} roofs`);
+  }
+  expect(bad).toEqual([]);
+});
+test('extending a wall, turning a corner from it and ending on its top all go where the pointer goes', async ({ page }) => {
+  await open(page);
+  const bad: string[] = [];
+  for (const [name, spots] of Object.entries({
+    extend: [[3.9, 1.8, 0.2], [8, 0, 0]], 'extend from the top': [[3.9, 2.38, 0], [8, 0, 0]], corner: [[-4, 2.38, 0], [-4, 0, 5]],
+    'from behind onto the top': [[1, 0, -5], [0, 2.38, 0]], 'onto the face': [[1, 0, 6], [0, 1.6, 0.25]],
+    'from the top round a corner': [[4, 2.38, 0], [4, 0, 5], [-2, 0, 5]], 'round a corner onto the face': [[6, 0, 6], [0, 0, 6], [0, 1.6, 0.25]],
+  })) {
+    await page.evaluate(() => { const e = window.cozy.editor; e.reset(); e.commit({ ...e.doc, nextId: 2, walls: [{ id: 1, pts: [[-4, 0], [4, 0]], closed: false }] }); });
+    await drag3(page, spots);
+    const off = strays(await newest(page), spots.map((p) => [p[0], p[2]]));
+    if (off > 0.35) bad.push(`${name}: ${off.toFixed(2)} m off`);
+  }
+  expect(bad).toEqual([]);
 });

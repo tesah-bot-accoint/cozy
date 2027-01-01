@@ -163,6 +163,8 @@ export class View {
     this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2), this.camera);
     return this.ray.ray;
   }
+  /** Straight into the screen. */
+  forward(): THREE.Vector3 { return this.camera.getWorldDirection(new THREE.Vector3()); }
   /** Where the pointer meets the horizontal plane at height y. */
   onPlane(clientX: number, clientY: number, y = 0): [number, number] | null {
     const r = this.rayAt(clientX, clientY), t = (y - r.origin.y) / r.direction.y;

@@ -33,8 +33,25 @@ function simplify(p: Path): Path {
   const r = [...pts.slice(s), ...pts.slice(0, s), pts[s]];
   let far = 0;
   for (let i = 1, d = 0; i < r.length; i++) { const e = len(r[i][0] - r[0][0], r[i][1] - r[0][1]); if (e > d) { d = e; far = i; } }
-  const e = 0.035 * SCALE, a = rdp(r.slice(0, far + 1), e), b = rdp(r.slice(far), e);
-  return [...a, ...b.slice(1, -1)].map(([X, Y]) => ({ X, Y }));
+  // Beside a narrow notch even a small shortcut can cut across the other side. Then stay closer to the original.
+  for (const e of [0.035 * SCALE, 0.01 * SCALE]) {
+    const q = [...rdp(r.slice(0, far + 1), e), ...rdp(r.slice(far), e).slice(1, -1)];
+    if (!tangled(q)) return q.map(([X, Y]) => ({ X, Y }));
+  }
+  return r.slice(0, -1).map(([X, Y]) => ({ X, Y }));
+}
+/** Does an outline cross itself, or touch itself with a corner? */
+function tangled(q: readonly Pt[]): boolean {
+  const n = q.length, side = (a: Pt, b: Pt, c: Pt) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  for (let i = 0; i < n; i++) {
+    const a = q[i], b = q[(i + 1) % n], x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), z0 = Math.min(a[1], b[1]), z1 = Math.max(a[1], b[1]);
+    for (let j = i + 2; j < n; j++) {
+      const c = q[j], d = q[(j + 1) % n];
+      if ((!i && j === n - 1) || Math.max(c[0], d[0]) < x0 || Math.min(c[0], d[0]) > x1 || Math.max(c[1], d[1]) < z0 || Math.min(c[1], d[1]) > z1) continue;
+      if (side(a, b, c) * side(a, b, d) <= 0 && side(c, d, a) * side(c, d, b) <= 0) return true;
+    }
+  }
+  return false;
 }
 
 /**
