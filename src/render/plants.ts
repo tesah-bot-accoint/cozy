@@ -68,7 +68,7 @@ grown = 1. - pow(1. - grown, 3.); vec3 up = vec3(0., 1., 0.); ${place} vUp = nor
   return lifted(m);
 }
 const TURN = 'float ca = cos(spot.z), sa = sin(spot.z); transformed.xz = mat2(ca, sa, -sa, ca) * transformed.xz;';
-const FADE = '(1. - smoothstep(58., 75., distance(spot.xy, cameraPosition.xz)))';
+const FADE = '(1. - smoothstep(44., 58., distance(spot.xy, cameraPosition.xz)))';
 /** Grass is paler or greener from region to region. */
 const blade = { value: new THREE.Color('#ffffff') };
 export const tintGrass = (c: string) => blade.value.set(c);
@@ -95,7 +95,7 @@ function add(parent: THREE.Group, g: THREE.InstancedBufferGeometry, m: THREE.Mat
 const due = (delay: number) => { if (growth.instant) return -100; growth.until = Math.max(growth.until, growth.now.value + delay + GROW); return growth.now.value + delay; };
 
 /** Grass this far away is too small to see. It is drawn in patches of so many tiles, and only the near ones. */
-const SEEN = 75, PATCH = 4, ACROSS = Math.ceil(NT / PATCH);
+const SEEN = 58, PATCH = 4, ACROSS = Math.ceil(NT / PATCH);
 interface Patch { mesh: THREE.Mesh; born: THREE.InstancedBufferAttribute; x: number; z: number }
 /** One kind of ground plant: every spot has its place in a buffer, whether it is up or not. */
 class Bed {

@@ -24,3 +24,13 @@ test('the arrow keys travel over the land, as far as its edge, and stop when let
   // On the time of day the arrows still set the time.
   const t = await page.evaluate(() => window.cozy.view.time); await page.locator('input[type=range]').focus(); await page.keyboard.press('ArrowRight'); expect(await page.evaluate(() => window.cozy.view.time)).not.toBe(t); expect(await at()).toEqual(b);
 });
+
+// As in breaker36.spec.ts, where the spots on the screen were sky over the small board.
+test('a click beyond the edge of the land puts nothing down and says why', async ({ page }) => {
+  await open(page); for (let i = 0; i < 2; i++) await look(page, [86, 6, 0], [100, 0, 3]);
+  await settle(page); await page.screenshot({ path: 'test-results/area-sky.png' });
+  for (const tool of ['lamp', 'tree']) for (const [x, y] of [[250, 75], [200, 70], [290, 90]]) {
+    await page.click(`#tool-${tool}`); await page.mouse.click(x, y);
+    expect(await page.evaluate(() => window.cozy.editor.doc.things.length), `${tool} ${x}, ${y}`).toBe(0); await expect(page.locator('#hint')).toContainText(/off the board/i);
+  }
+});

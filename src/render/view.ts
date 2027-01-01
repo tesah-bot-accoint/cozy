@@ -40,6 +40,8 @@ class Layer {
   constructor() { this.group.add(this.attic); }
 }
 
+/** Steps along a square of ground, and how high or low the ground may lie. */
+const PART = 40, HIGH = 12;
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -159,20 +161,29 @@ export class View {
   private addBoard() {
     const R = BOARD;
     // One square for each spot of the height map, split the same way; what lies outside the circle is left out.
-    const n = Math.ceil(R / STEP) * 2, at: number[] = [], tri: number[] = [], lie = (i: number) => (i - n / 2) * STEP;
+    const n = Math.ceil(R / STEP) * 2, at: number[] = [], lie = (i: number) => (i - n / 2) * STEP, parts = new Map<number, number[]>(), before = this.felt.onBeforeCompile;
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) at.push(lie(i), 0, lie(j));
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (Math.hypot(lie(i + 0.5), lie(j + 0.5)) < R + STEP) { const k = j * (n + 1) + i; tri.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2); }
-    const shape = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setAttribute('normal', new THREE.Float32BufferAttribute(at.map((_, i) => +(i % 3 === 1)), 3)).setIndex(tri), before = this.felt.onBeforeCompile;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (Math.hypot(lie(i + 0.5), lie(j + 0.5)) < R + STEP) {
+      const k = j * (n + 1) + i, p = Math.floor(j / PART) * 1000 + Math.floor(i / PART); let tri = parts.get(p); if (!tri) parts.set(p, (tri = []));
+      tri.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2);
+    }
+    const lies = new THREE.Float32BufferAttribute(at, 3), up = new THREE.Float32BufferAttribute(at.map((_, i) => +(i % 3 === 1)), 3);
     this.felt.onBeforeCompile = (s, r) => {
       before.call(this.felt, s, r);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLie;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLie = position.xz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vLie;').replace('#include <alphatest_fragment>', `if (length(vLie) > ${R.toFixed(2)}) discard;`);
     };
-    const felt = onGround(new THREE.Mesh(shape, this.felt)); felt.receiveShadow = true;
+    // In squares, so that those out of sight need no drawing.
+    for (const [p, tri] of parts) {
+      const shape = new THREE.BufferGeometry().setAttribute('position', lies).setAttribute('normal', up).setIndex(tri), half = (PART * STEP) / 2;
+      // Hills are raised only while drawing, so there is room for them.
+      shape.boundingSphere = new THREE.Sphere(new THREE.Vector3(lie((p % 1000) * PART) + half, 0, lie(Math.floor(p / 1000) * PART) + half), half * 1.5 + HIGH);
+      const felt = onGround(new THREE.Mesh(shape, this.felt)); felt.receiveShadow = true; felt.frustumCulled = true; this.scene.add(felt);
+    }
     // Its edge is a grassy bank, down to the land outside.
     const green = lifted(new THREE.MeshStandardMaterial({ roughness: 1 }), 'ground'); green.color = this.felt.color;
     const bank = onGround(new THREE.Mesh(new THREE.CylinderGeometry(R - 0.02, R + 1.2, 4, 540, 1, true).translate(0, -2.01, 0), green)); bank.receiveShadow = true;
-    this.scene.add(felt, bank, this.land.group);
+    this.scene.add(bank, this.land.group);
   }
 
   /** The camera rides over the hills, and stays above them. */

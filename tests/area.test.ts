@@ -8,6 +8,8 @@ import { scenery } from '../src/core/scenery.ts';
 import { HOME } from '../src/core/land.ts';
 import { Ground } from '../src/core/ground.ts';
 import type { Pt } from '../src/core/doc.ts';
+import { dragWall } from '../src/core/move.ts';
+import { strokeToPath } from '../src/core/stroke.ts';
 
 const box = (x: number, z: number, w = 7, d = 6): Pt[] => [[x, z], [x + w, z], [x + w, z + d], [x, z + d]];
 /** Corners of the land, far outside what it used to be. */
@@ -38,5 +40,11 @@ describe('a much larger area', () => {
     const w = new World(), d = addWall(emptyDoc(7), box(60, 60), true); console.log('first', time(() => w.setDoc(emptyDoc(7))).toFixed(0));
     expect(time(() => { w.setDoc(d); w.roofs(); })).toBeLessThan(60);
     expect(best(() => { w.setDoc(emptyDoc(7)); w.setDoc(addWall(emptyDoc(7), box(50, 60), true)); w.roofs(); })).toBeLessThan(32);
+  });
+  // The same as two older tests whose numbers are those of the small board: see "Tests made for the small board" in PROGRESS.md.
+  it('a stroke far off the land ends at its edge, and a wall on the edge cannot be pulled over it', () => {
+    const far = strokeToPath(Array.from({ length: 51 }, (_, i): Pt => [i * 100, 0]), emptyDoc(1))!;
+    for (const [x, z] of far.pts) expect(Math.hypot(x, z)).toBeLessThanOrEqual(WORLD_RADIUS + 1e-6);
+    const rim = addWall(emptyDoc(7), [[WORLD_RADIUS, 0], [WORLD_RADIUS - 8, 0]], false); expect(dragWall(rim, 1, 0, 3, 0)).toBe(rim);
   });
 });
