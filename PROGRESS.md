@@ -352,5 +352,5 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 - One Animal button: each press brings the next one (cat, dog, hen, sheep, rabbit).
 - Animals and people stay within 3.4 m of where they were put and never open doors. What they do is not saved, only where they live. They stand still for those who asked their computer for less motion.
 - With the roofs on, nothing can be put under or behind them. A moved thing waits at the last spot in sight.
-- A road drawn where a tree, lamp or flower bed stands runs around its foot; nothing is taken away. New things step aside from roads, people and animals too, but they do walk across them.
+- A tree, lamp or flower bed that a road is drawn over stays, standing in the road; nothing is taken away. New things step aside from roads, people and animals too, but they do walk across them.
 - A wall drawn over the home of an animal or a person takes its place, as with all things; it comes back when the wall goes.
