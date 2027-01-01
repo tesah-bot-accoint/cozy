@@ -178,8 +178,12 @@ export class View {
   private follow() {
     const t = this.controls.target, c = this.camera.position, by = this.ground.at(t.x, t.z) - this.rise;
     this.rise += by; t.y += by; c.y += by;
-    const r = Math.hypot(c.x, c.z);
-    c.y = Math.max(c.y, r < BOARD ? this.ground.at(c.x, c.z) + 0.6 : -1e9, r > WORLD_RADIUS ? this.land.height(c.x, c.z) + 0.8 : -1e9);
+    c.y = Math.max(c.y, this.floor());
+  }
+  /** As low as the camera may be where it stands. */
+  private floor(): number {
+    const c = this.camera.position, r = Math.hypot(c.x, c.z);
+    return Math.max(r < BOARD ? this.ground.at(c.x, c.z) + 0.6 : -1e9, r > WORLD_RADIUS ? this.land.height(c.x, c.z) + 0.8 : -1e9);
   }
   private fitSun() {
     const t = this.controls.target, size = Math.min(60, Math.max(12, this.camera.position.distanceTo(t) * 0.75));
@@ -227,7 +231,15 @@ export class View {
   }
 
   /** The camera follows the ground once nobody is drawing any more: else the picture would move away under the pointer. */
-  settle() { if (!this.steady()) { this.follow(); this.dirty = true; } }
+  settle() {
+    const c = this.camera.position;
+    if (!this.steady()) { if (this.eye) { c.copy(this.eye.position); this.eye = null; } this.follow(); this.camera.lookAt(this.controls.target); this.dirty = true; return; }
+    // Only ground that rises over the camera lifts it, and the pointer goes on aiming from where the camera stood.
+    const y = Math.max(this.eye?.position.y ?? c.y, this.floor()); if (y === c.y) return;
+    this.camera.updateMatrixWorld(); this.eye ??= this.camera.clone(); c.y = y; this.camera.lookAt(this.controls.target); this.dirty = true;
+  }
+  /** Where the camera stood when it was lifted in the middle of a drag. */
+  private eye: THREE.PerspectiveCamera | null = null;
   private was = new Float32Array(SIZE * SIZE);
   /** Which tiles have stones on ground that changed? */
   private uneven(layer: Layer) {
@@ -338,11 +350,11 @@ export class View {
   rayAt(clientX: number, clientY: number): THREE.Ray {
     const r = this.canvas.getBoundingClientRect();
     this.camera.updateMatrixWorld();
-    this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2), this.camera);
+    this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2), this.eye ?? this.camera);
     return this.ray.ray;
   }
   /** Straight into the screen. */
-  forward(): THREE.Vector3 { return this.camera.getWorldDirection(new THREE.Vector3()); }
+  forward(): THREE.Vector3 { return (this.eye ?? this.camera).getWorldDirection(new THREE.Vector3()); }
   /** Where the pointer meets what is y above the ground. */
   onPlane(clientX: number, clientY: number, y = 0, ground = this.ground): [number, number] | null {
     const r = this.rayAt(clientX, clientY), t = ground.meet([r.origin.x, r.origin.y, r.origin.z], [r.direction.x, r.direction.y, r.direction.z], y);

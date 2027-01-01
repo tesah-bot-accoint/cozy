@@ -35,3 +35,23 @@ test('undo on hills brings back exactly what was drawn', async ({ page }) => {
     for (let n = walls.length - 2; n >= 0; n--) { await page.keyboard.press('Control+z'); await fitted(page); expect(await drawn(page), `${region}, back to ${n + 1}`).toEqual(seen[n]); }
   }
 });
+
+// Found in the forty-eighth review.
+test('the camera stays above the ground while a house is dragged, and the house under the pointer', async ({ page }) => {
+  const errors = await open(page); await page.evaluate(() => { const e = window.cozy.editor; e.goTo('mountains' as never); e.commit({ ...e.doc, nextId: 2, walls: [{ id: 1, closed: true, pts: [[-11.54, -18.641], [-0.854, -18.641], [-0.854, -7.089], [-11.54, -7.089]] }] }); });
+  await settle(page);
+  // Twice: the first time the camera rides up or down with the ground it comes to.
+  for (let i = 0; i < 2; i++) await look(page, [-0.745, 1.536, -21.089], [-4.396, 0.73, -15.546]);
+  await settle(page);
+  const over = () => page.evaluate(() => { const v = window.cozy.view, c = v.camera.position; return c.y - v.ground.at(c.x, c.z); }), corner = () => page.evaluate(() => window.cozy.editor.world.doc.walls[0].pts[1]);
+  expect(await over()).toBeGreaterThan(1); await page.click('#tool-move'); const [x0, y0] = [123, 389]; await page.mouse.move(x0, y0); await page.mouse.down(); const low: number[] = [], way: number[][] = [];
+  for (let i = 1; i <= 15; i++) { await page.mouse.move(x0 + ((478 - x0) * i) / 15, y0 + ((265 - y0) * i) / 15); await settle(page); low.push(await over()); way.push([...(await corner())]); }
+  await page.screenshot({ path: 'test-results/b47-drag.png' });
+  expect(Math.min(...low)).toBeGreaterThan(0.5);
+  // Lifting the camera pushes the house nowhere: it goes where it went without, and stays put while the hand is still.
+  expect(way[14][0]).toBeCloseTo(-4.1, 0); expect(way[14][1]).toBeCloseTo(-14.7, 0);
+  await page.mouse.move(478, 265); await settle(page); const held = await corner(); expect(Math.hypot(held[0] - way[14][0], held[1] - way[14][1])).toBeLessThan(0.05);
+  const y = await page.evaluate(() => window.cozy.view.camera.position.y); await page.mouse.up(); await settle(page); await page.screenshot({ path: 'test-results/b47-dropped.png' });
+  expect(await over()).toBeGreaterThan(0.5); expect(await corner()).toEqual(held);
+  expect(Math.abs((await page.evaluate(() => window.cozy.view.camera.position.y)) - y)).toBeLessThan(0.5); expect(errors).toEqual([]);
+});
