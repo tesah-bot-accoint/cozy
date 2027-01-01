@@ -16,8 +16,8 @@ Read this first, then continue from the first feature that is not DONE.
 | 10 | Animals (asked for) | DONE (review 37 found nothing in normal play) | 6 | `tests/walkers.test.ts`, `tests/things.test.ts`, `e2e/walkers.spec.ts` |
 | 11 | People (asked for) | DONE (review 37 found nothing in normal play) | 6 | the same as 10 |
 | 12 | Sunrise and sunset (asked for) | review 42 found nothing more | 6 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
-| 13 | Landscapes and map (asked for) | review 42's findings fixed, in review 43 | 3 | `tests/land.test.ts`, `e2e/land.spec.ts` |
-| 14 | Choosing from pictures, and Tips on and off (asked for) | built, in review 43 | 1 | `tests/choices.test.ts`, `e2e/choices.spec.ts` |
+| 13 | Landscapes and map (asked for) | review 43 found nothing | 3 | `tests/land.test.ts`, `e2e/land.spec.ts` |
+| 14 | Choosing from pictures, and Tips on and off (asked for) | review 43's findings fixed, in review 44 | 2 | `tests/choices.test.ts`, `e2e/choices.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -364,6 +364,8 @@ Tips (key I) turns the explanations off and on, and is remembered. Why something
 
 The first full run found three faults of layout on narrow screens: the top bar too wide at 640 pixels, pictures over the tool buttons, pictures over the explanation. Fixed.
 Also reported from play: a second `npm run dev` ended in red errors. Now it opens the game that is running (`scripts/dev.mjs`, `tests/dev.test.ts`).
+
+Review 43 found: the choice was forgotten after a reload; the pictures could hardly be reached by keyboard, and the keys T, U, F, A and H did not show them; turning Tips on with the pictures open could put the explanation over them; pictures first opened during a reset of the graphics card stayed blank; small things in `dev.mjs`. All fixed, with tests (`dev.mjs` on Windows only by reading). The old test of greens found that the panel hid much of the board: now it is tall and narrow.
 
 Tests changed because the request replaced what they asked for, for you to look at:
 - `tests/region-trees.test.ts` asked that planted trees change with the region. Replaced by `tests/choices.test.ts`, which asks the opposite and keeps the check that no tree takes too much room.

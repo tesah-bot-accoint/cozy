@@ -41,6 +41,7 @@ interface Gesture { /** A roof kept something from being put down. */ roofed?: b
   grab: Pt | null; last: Pt | null; /** The road it went down on, where no wall is. */ lane: { id: number; s: number } | null; /** Or the lamp, tree and so on, with where it stood and at what height it was touched. */ thing: { id: number; x: number; z: number; y: number } | null }
 export interface Hit { wall: number; s: number; x: number; y: number; z: number }
 
+const CHOSEN = 'hearthdoodle:chosen';
 export class Editor {
   private pool = new WorldPool();
   private unfinished = false;
@@ -59,7 +60,7 @@ export class Editor {
   readonly view: View;
 
   constructor(view: View, seed: number) {
-    this.view = view;
+    this.view = view; this.recall();
     this.history = new History(emptyDoc(seed));
     this.show(this.history.doc);
     const c = view.canvas;
@@ -142,7 +143,21 @@ export class Editor {
   /** The animal to put down next; asked again while it is in hand, another one. */
   /** Which one of each kind is set down. It changes only when someone chooses another. */
   readonly forms = Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<ThingKind, number>;
-  choose(kind: ThingKind, form: number) { this.forms[kind] = form; if ((ANIMALS as string[]).includes(kind)) this.animal = kind; this.setTool(kind); }
+  choose(kind: ThingKind, form: number) {
+    this.forms[kind] = form; if ((ANIMALS as string[]).includes(kind)) this.animal = kind;
+    try { localStorage.setItem(CHOSEN, JSON.stringify({ forms: this.forms, animal: this.animal })); } catch { /* Not kept. */ }
+    this.setTool(kind);
+  }
+  /** What was chosen last time. */
+  private recall() {
+    try {
+      const { forms, animal } = JSON.parse(localStorage.getItem(CHOSEN) ?? '{}');
+      for (const k of KINDS) { const f = forms?.[k]; if (Number.isInteger(f) && f >= 0 && f < CHOICES[k]) this.forms[k] = f; }
+      if ((ANIMALS as string[]).includes(animal)) this.animal = animal;
+    } catch { /* The first of each, then. */ }
+  }
+  /** Take up a tool that has pictures to choose from, and show them. */
+  onPick = (_: string, kind?: ThingKind) => { if (kind) this.setTool(kind); else this.setAnimal(); };
   setAnimal() { this.setTool(this.animal); }
   private form(kind: ThingKind) { return CHOICES[kind] > 1 ? this.forms[kind] : undefined; }
   private animal: ThingKind = ANIMALS[0];
@@ -348,11 +363,11 @@ export class Editor {
     if (k === '4' || k === 'p') this.setTool('path');
     if (k === '5' || k === 'n') this.setTool('brick');
     if (k === '6' || k === 'l') this.setTool('lamp');
-    if (k === '7' || k === 't') this.setTool('tree');
-    if (k === '8' || k === 'u') this.setTool('bush');
-    if (k === '9' || k === 'f') this.setTool('flowers');
-    if ((k === '0' || k === 'a') && !e.repeat) this.setAnimal();
-    if (k === 'h') this.setTool('person');
+    if ((k === '7' || k === 't') && !e.repeat) this.onPick('tree', 'tree');
+    if ((k === '8' || k === 'u') && !e.repeat) this.onPick('bush', 'bush');
+    if ((k === '9' || k === 'f') && !e.repeat) this.onPick('flowers', 'flowers');
+    if ((k === '0' || k === 'a') && !e.repeat) this.onPick('animal');
+    if (k === 'h' && !e.repeat) this.onPick('person', 'person');
     if (k === 'v' && !e.repeat) this.setEvening();
     if (k === 'r' && !e.repeat) this.liftRoofs();
     if (k === 'i' && !e.repeat) this.toggleTips();

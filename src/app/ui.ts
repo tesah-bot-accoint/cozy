@@ -35,6 +35,7 @@ export function buildUi(editor: Editor, storage: Storage) {
   const choices = new Choices(editor);
   /** Take up this tool and show what there is to choose from. The same button again puts the pictures away. */
   const pick = (what: string, kind?: ThingKind) => { const shut = choices.shown === what; if (kind) editor.setTool(kind); else editor.setAnimal(); if (!shut) choices.show(what, document.getElementById(`tool-${what}`)!); };
+  editor.onPick = pick;
   const tool: Partial<Record<Tool, HTMLButtonElement>> = {
     build: button(tools, 'tool-build', 'Build', 'Build (B)', () => editor.setTool('build')),
     move: button(tools, 'tool-move', 'Move', 'Move (M)', () => editor.setTool('move')),
@@ -67,7 +68,7 @@ export function buildUi(editor: Editor, storage: Storage) {
   const tipsButton = button(actions, 'tips', 'Tips', 'Show or hide the explanations (I)', () => editor.toggleTips());
   editor.toggleTips = () => { tips = !tips; try { localStorage.setItem('hearthdoodle:tips', tips ? 'on' : 'off'); } catch { /* Not kept. */ } explain(); };
   let quiet = 0;
-  const explain = () => { clearTimeout(quiet); tipsButton.setAttribute('aria-pressed', String(tips)); hint.textContent = tips ? HINTS[editor.tool] : ''; };
+  const explain = () => { clearTimeout(quiet); tipsButton.setAttribute('aria-pressed', String(tips)); hint.textContent = tips ? HINTS[editor.tool] : ''; choices.makeWay(); };
   // The time of day: a slider from sunrise round to sunrise, and a button that holds the clock.
   const clock = document.createElement('div'), time = document.createElement('input');
   clock.id = 'clock'; clock.setAttribute('role', 'group'); clock.setAttribute('aria-label', 'Time of day'); actions.append(clock);

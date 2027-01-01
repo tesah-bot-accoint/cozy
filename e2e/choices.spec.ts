@@ -27,6 +27,33 @@ test('pick one from the pictures, and that one comes every time', async ({ page 
 test('a press on the board puts the pictures away and builds at once', async ({ page }) => {
   await open(page); await page.click('#tool-bush'); await expect(page.locator('#choices button')).toHaveCount(3); await click(page, 2, 2); await expect(page.locator('#choices')).toBeHidden(); expect(await things(page)).toEqual([['bush', 0]]);
 });
+// Found in the forty-third review.
+test('what was chosen is still chosen after a reload', async ({ page }) => {
+  await open(page); await page.click('#tool-tree'); await page.click('#choices [data-form="6"]'); await page.click('#tool-animal'); await page.click('#choices [data-kind="hen"][data-form="1"]');
+  await page.reload(); await page.waitForFunction(() => !!window.cozy); await look(page, [0, 12, 18], [0, 0, 0]);
+  await page.click('#tool-tree'); await click(page, 2, 2); await page.click('#tool-animal'); await click(page, 4, 4); expect(await things(page)).toEqual([['tree', 6], ['hen', 1]]);
+  await page.evaluate(() => localStorage.setItem('hearthdoodle:chosen', '{"forms":{"tree":99,"bush":"x"},"animal":"lion"}')); expect(await open(page)).toEqual([]);
+  expect(await page.evaluate(() => [window.cozy.editor.forms.tree, window.cozy.editor.forms.bush])).toEqual([0, 0]);
+});
+test('the pictures can be used with the keyboard alone', async ({ page }) => {
+  await open(page); await page.keyboard.press('t'); await expect(page.locator('#choices')).toBeVisible(); await page.keyboard.press('Tab'); await expect(page.locator('#choices [data-form="0"]')).toBeFocused();
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowDown'); const at = await page.evaluate(() => Number((document.activeElement as HTMLElement).dataset.form)); expect(at).toBe(3);
+  await page.keyboard.press('Enter'); await expect(page.locator('#choices')).toBeHidden(); expect(await page.evaluate(() => window.cozy.editor.forms.tree)).toBe(3); await expect(page.locator('#tool-tree')).toBeFocused();
+  await page.keyboard.press('Enter'); await page.keyboard.press('Tab'); await expect(page.locator('#choices [data-form="3"]')).toBeFocused(); await page.keyboard.press('Escape'); await expect(page.locator('#choices')).toBeHidden(); await expect(page.locator('#tool-tree')).toBeFocused();
+});
+test('explanations turned on while the pictures are open do not lie over them', async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 }); await open(page); await page.keyboard.press('i');
+  for (const id of ['animal', 'person']) {
+    await page.click(`#tool-${id}`); await page.keyboard.press('i');
+    expect(await page.evaluate(() => { const [h, c] = ['#hint', '#choices'].map((s) => document.querySelector(s)!.getBoundingClientRect()); return h.width > 0 && c.right > h.left && c.left < h.right && c.bottom > h.top && c.top < h.bottom; }), id).toBe(false);
+    await page.keyboard.press('i'); await page.keyboard.press('Escape');
+  }
+});
+test('pictures first opened while the graphics card was away are there the next time', async ({ page }) => {
+  await open(page); await page.evaluate(() => { const g = window.cozy.view.renderer.getContext().getExtension('WEBGL_lose_context')!; (window as unknown as { g: typeof g }).g = g; g.loseContext(); });
+  await page.click('#tool-animal'); await page.evaluate(() => (window as unknown as { g: WEBGL_lose_context }).g.restoreContext()); await page.waitForTimeout(500); await page.click('#tool-animal'); await page.click('#tool-animal');
+  const pics = await page.locator('#choices canvas').evaluateAll((l) => l.map((c) => (c as HTMLCanvasElement).toDataURL())); expect(new Set(pics).size).toBe(15);
+});
 test('the explanations can be turned off and on, and stay so', async ({ page }) => {
   await open(page); const hint = page.locator('#hint'), tips = page.locator('#tips');
   await expect(hint).toContainText('Drag to draw walls'); await expect(tips).toHaveAttribute('aria-pressed', 'true');
@@ -39,7 +66,7 @@ test('the explanations can be turned off and on, and stay so', async ({ page }) 
 for (const [width, height] of [[1280, 720], [820, 1180], [390, 844], [320, 568], [844, 390], [568, 320]]) {
   test(`the pictures fit a window of ${width} by ${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height }); await open(page);
-    for (const id of ['tree', 'animal', 'person']) {
+    for (const id of ['tree', 'flowers', 'animal', 'person']) {
       await page.click(`#tool-${id}`); await page.screenshot({ path: `test-results/choices-${id}-${width}x${height}.png` });
       for (const b of await page.locator('#choices button').all()) { const r = (await b.boundingBox())!; expect(r.x).toBeGreaterThanOrEqual(0); expect(r.y).toBeGreaterThanOrEqual(0); expect(r.x + r.width).toBeLessThanOrEqual(width); expect(r.y + r.height).toBeLessThanOrEqual(height); expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(36); }
       // The pictures hide no tool button, and choosing one brings the explanation back.
