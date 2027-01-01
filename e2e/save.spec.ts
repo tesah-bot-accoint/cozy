@@ -89,8 +89,8 @@ test('a wall being drawn in one window survives an edit that arrives from anothe
     await other.mouse.move(...a);
     await draw(page, [[x, -6], [x, -3]]);
     await other.mouse.down(); await other.mouse.move(...b, { steps: 4 });
-    // Hold still until the other window's wall is here too.
-    await expect.poll(() => walls(other)).toBe(2 * i + 2);
+    // Hold still until the other window's wall is here. The one being drawn counts once the mouse lets go.
+    await expect.poll(() => walls(other)).toBe(2 * i + 1);
     await other.mouse.up();
     await expect.poll(() => walls(page)).toBe(2 * i + 2);
     expect(await walls(other)).toBe(2 * i + 2);
@@ -126,7 +126,7 @@ test('a history too long for the browser loses its oldest steps, not the scene',
   // Undoing all that is left still ends with an empty board.
   expect(await page.evaluate(() => { const e = window.cozy.editor; while (e.history.canUndo) e.history.undo(); return [e.history.doc.walls.length, e.history.steps.length > 1000]; })).toEqual([0, true]);
 });
-// As "survives an edit that arrives from another" above, but counting only finished walls while the mouse is down (see PROGRESS.md).
+// As "survives an edit that arrives from another" above, but the edit arrives in the middle of the drag.
 test('a drag under way goes on when an edit arrives from another window', async ({ page, context }) => {
   const errors = await open(page), other = await context.newPage(), more = await open(other);
   for (let i = 0; i < 4; i++) {
