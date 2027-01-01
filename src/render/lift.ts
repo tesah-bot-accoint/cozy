@@ -14,10 +14,12 @@ float reliefAt(vec2 p) {
   float a = texelFetch(uRelief, i + ivec2(1, 0), 0).r, b = texelFetch(uRelief, i + ivec2(0, 1), 0).r;
   if (f.x + f.y <= 1.) { float o = texelFetch(uRelief, i, 0).r; return o + (a - o) * f.x + (b - o) * f.y; }
   float e = texelFetch(uRelief, i + ivec2(1, 1), 0).r; return e + (b - e) * (1. - f.x) + (a - e) * (1. - f.y);
-}`;
-/** `each`: every point by the ground right below it, so that walls and roads follow the slope. `whole`: things keep their shape and are lifted by the ground at their foot. */
-type How = 'each' | 'whole' | 'ground';
-const foot = (how: How, at: string) => (how === 'whole' ? '(modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xz' : at);
+}
+float lowAt(vec2 p) { return min(min(reliefAt(p + vec2(.25, 0.)), reliefAt(p - vec2(.25, 0.))), min(reliefAt(p + vec2(0., .25)), reliefAt(p - vec2(0., .25)))); }`;
+/** `each`: every point by the ground right below it, so that walls and roads follow the slope. `whole`: things keep their shape and are lifted by the ground at their foot. `rooted`: as deep as the lowest ground around their foot, so that nothing hangs in the air. */
+type How = 'each' | 'whole' | 'rooted' | 'ground';
+const ORIGIN = '(modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xz';
+const under = (how: How, at: string) => (how === 'whole' ? `reliefAt(${ORIGIN})` : how === 'rooted' ? `lowAt(${ORIGIN})` : `reliefAt(${at})`);
 
 export function lifted<M extends THREE.Material>(m: M, how: How = 'each'): M {
   const before = m.onBeforeCompile, key = m.customProgramCacheKey.call(m);
@@ -30,11 +32,11 @@ export function lifted<M extends THREE.Material>(m: M, how: How = 'each'): M {
 #ifdef USE_INSTANCING
 mvPosition = instanceMatrix * mvPosition;
 #endif
-mvPosition = modelMatrix * mvPosition; mvPosition.y += reliefAt(${foot(how, 'mvPosition.xz')});
+mvPosition = modelMatrix * mvPosition; mvPosition.y += ${under(how, 'mvPosition.xz')};
 mvPosition = viewMatrix * mvPosition; gl_Position = projectionMatrix * mvPosition;`)
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
 #if defined(USE_ENVMAP) || defined(DISTANCE) || defined(USE_SHADOWMAP) || defined(USE_TRANSMISSION) || NUM_SPOT_LIGHT_COORDS > 0
-worldPosition.y += reliefAt(${foot(how, 'worldPosition.xz')});
+worldPosition.y += ${under(how, 'worldPosition.xz')};
 #endif`);
     // The ground itself and what lies flat on it is lit as it slopes.
     if (how === 'ground') s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', `vec2 spotAt = (modelMatrix * vec4(position, 1.)).xz;
@@ -42,6 +44,6 @@ vec3 objectNormal = normalize(vec3(reliefAt(spotAt - vec2(.5, 0.)) - reliefAt(sp
   };
   return m;
 }
-const depth = { each: lifted(new THREE.MeshDepthMaterial()), whole: lifted(new THREE.MeshDepthMaterial(), 'whole') };
+const depth = { each: lifted(new THREE.MeshDepthMaterial()), whole: lifted(new THREE.MeshDepthMaterial(), 'whole'), rooted: lifted(new THREE.MeshDepthMaterial(), 'rooted') };
 /** Shadows are lifted as well, and nothing is left out of the picture for where it would be on flat ground. */
-export function onGround<O extends THREE.Object3D>(o: O, how: 'each' | 'whole' = 'each'): O { o.frustumCulled = false; if (o.castShadow) o.customDepthMaterial = depth[how]; return o; }
+export function onGround<O extends THREE.Object3D>(o: O, how: 'each' | 'whole' | 'rooted' = 'each'): O { o.frustumCulled = false; if (o.castShadow) o.customDepthMaterial = depth[how]; return o; }

@@ -16,6 +16,8 @@ export interface Scenery {
   growth: Growth[];
   /** Height of the sea and the rivers, seen from the board, and of the board above the sea. */
   water: number; level: number;
+  /** Height of the ground as it is drawn. */
+  at(x: number, z: number): number;
 }
 
 const clamp = (t: number) => Math.max(0, Math.min(1, t)), step = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -115,5 +117,5 @@ function make([px, pz]: Pt): Scenery {
       }
     }
   }
-  return { ground, growth, water: -level, level };
+  return { ground, growth, water: -level, level, at: standOn };
 }

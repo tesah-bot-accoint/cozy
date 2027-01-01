@@ -18,7 +18,7 @@ Read this first, then continue from the first feature that is not DONE.
 | 12 | Sunrise and sunset (asked for) | DONE | 6 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
 | 13 | Landscapes and map (asked for) | DONE | 3 | `tests/land.test.ts`, `e2e/land.spec.ts` |
 | 14 | Choosing from pictures, and Tips on and off (asked for) | DONE | 4 | `tests/choices.test.ts`, `e2e/choices.spec.ts` |
-| 15 | Hills and hollows to build on (asked for) | built, to be reviewed | 1 | `tests/ground.test.ts`, `e2e/hills.spec.ts` |
+| 15 | Hills and hollows to build on (asked for) | review 46's findings fixed, in review 47 | 2 | `tests/ground.test.ts`, `e2e/hills.spec.ts` |
 | 16 | A much larger area to build in (asked for) | planned | 0 | |
 | 17 | Second storeys, and more (asked for) | planned | 0 | |
 
@@ -394,6 +394,12 @@ Asked for: "I'm limited to one area when I need to be able to interact with the 
 `src/core/ground.ts` has the heights (every half metre, flat triangles between), `src/render/lift.ts` lifts everything drawn. Nothing in stones, roofs, rooms, doors or plants had to change.
 Round 1 found: the ground levelled itself in the middle of a drag and moved away under the pointer, so now it settles when the mouse lets go; a straight drag over a hill gave a bowed wall, so now a long stretch that is straight on the screen is straight on the ground.
 The raised ground also pushed the starting points of two older tests (`save.spec.ts:110`, `breaker32.spec.ts:20`) off the window and under the buttons. The tests are as they were: the middle of every place is now a gentle green, with the hills rising around it.
+Review 46 found eight problems, all fixed (`e2e/breaker46.spec.ts`, `tests/bend.test.ts`):
+- Near the edge of the board clicks were refused and the camera could go into the ground. The board's ground now ends where it is drawn, the camera knows the land outside, and the rim is a grassy bank.
+- A house near the edge tore a gap to the land outside. That land now goes along with it.
+- Long stones came apart where the ground bends. They are split there until they follow it to 5 mm (`src/core/bend.ts`).
+- Things behind a hill could be clicked through it. Small things hung in the air on steep banks.
+- Houses were not level during a drag, or after a press while the scene was being built. Now the ground is always right, and the pointer keeps the ground it began on.
 Choices: mountainsides are made gentler, to build on. Houses less than about three metres apart share one level. The camera rides over the hills.
 Test changed because the request replaced what it asked for: in `tests/land.test.ts`, 'leaves the board free' took the board for flat. It now compares with the hills.
 

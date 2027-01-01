@@ -19,10 +19,10 @@ const lamp = parts([
 ]);
 const lantern = tube(0.13, 0.1, 0.28, 6).translate(0, 1.73, 0);
 
-const painted = lifted(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), 'whole');
+const painted = lifted(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), 'rooted');
 const isGreen = (k: string): k is keyof typeof SHAPES => k in SHAPES;
 interface Model { body: THREE.BufferGeometry; glass?: [THREE.BufferGeometry, THREE.Material] }
-const lampGlow = lampGlass('#ffe0a0', '#ffb45a', 0.5, 2.4).map((m) => lifted(m, 'whole'));
+const lampGlow = lampGlass('#ffe0a0', '#ffb45a', 0.5, 2.4).map((m) => lifted(m, 'rooted'));
 /** Each group of lamps has glass of its own, because they do not all come on together. */
 const LAMPS: Model[] = eachGroup((g) => ({ body: lamp, glass: [lantern, lampGlow[g]] }));
 const POT: Model = { body: pot };
@@ -83,7 +83,7 @@ export class ThingLayer {
         o.computeBoundingSphere(); add(o);
         return o;
       };
-      const o = put(model.body, painted); o.castShadow = o.receiveShadow = true; onGround(o, 'whole');
+      const o = put(model.body, painted); o.castShadow = o.receiveShadow = true; onGround(o, 'rooted');
       if (model.glass) put(...model.glass);
       const group = LAMPS.indexOf(model);
       if (group >= 0) {

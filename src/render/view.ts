@@ -1,10 +1,11 @@
 // Everything Three.js. Reads the World, never changes it.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { TileMesh, World } from '../core/world.ts';
+import { tileOf, type TileMesh, type World } from '../core/world.ts';
 import { STRIDE } from '../core/stones.ts';
 import { WORLD_RADIUS } from '../core/constants.ts';
-import { Ground, REACHES, STEP } from '../core/ground.ts';
+import { bend } from '../core/bend.ts';
+import { BOARD, Ground, REACHES, SIZE, STEP } from '../core/ground.ts';
 import { lifted, onGround, setRelief } from './lift.ts';
 import { stoneMaterial } from './materials.ts';
 import { dark, DAY_SECONDS, glow, lightAt, MORNING, NIGHTFALL, part, START } from '../core/daytime.ts';
@@ -32,6 +33,10 @@ class Layer {
   readonly lanes = new LaneLayer(this.group);
   readonly things = new ThingLayer(this.group);
   readonly walkers = new WalkerLayer(this.group);
+  world: World | null = null;
+  /** Tiles of stone not yet fitted to the ground, and those that were split for it. */
+  readonly rough = new Set<number>();
+  readonly bent = new Set<number>();
   constructor() { this.group.add(this.attic); }
 }
 
@@ -150,7 +155,7 @@ export class View {
   readonly land = new Landscape(this.felt);
   /** The round green the village stands on, with the land around it. */
   private addBoard() {
-    const R = WORLD_RADIUS + 1.6;
+    const R = BOARD;
     // One square for each spot of the height map, split the same way; what lies outside the circle is left out.
     const n = Math.ceil(R / STEP) * 2, at: number[] = [], tri: number[] = [], lie = (i: number) => (i - n / 2) * STEP;
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) at.push(lie(i), 0, lie(j));
@@ -162,7 +167,10 @@ export class View {
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vLie;').replace('#include <alphatest_fragment>', `if (length(vLie) > ${R.toFixed(2)}) discard;`);
     };
     const felt = onGround(new THREE.Mesh(shape, this.felt)); felt.receiveShadow = true;
-    this.scene.add(felt, this.land.group);
+    // Its edge is a grassy bank, down to the land outside.
+    const green = lifted(new THREE.MeshStandardMaterial({ roughness: 1 }), 'ground'); green.color = this.felt.color;
+    const bank = onGround(new THREE.Mesh(new THREE.CylinderGeometry(R - 0.02, R + 0.8, 3, 360, 1, true).translate(0, -1.51, 0), green)); bank.receiveShadow = true;
+    this.scene.add(felt, bank, this.land.group);
   }
 
   /** The camera rides over the hills, and stays above them. */
@@ -170,7 +178,8 @@ export class View {
   private follow() {
     const t = this.controls.target, c = this.camera.position, by = this.ground.at(t.x, t.z) - this.rise;
     this.rise += by; t.y += by; c.y += by;
-    if (Math.hypot(c.x, c.z) < REACHES) c.y = Math.max(c.y, this.ground.at(c.x, c.z) + 0.6);
+    const r = Math.hypot(c.x, c.z);
+    c.y = Math.max(c.y, r < BOARD ? this.ground.at(c.x, c.z) + 0.6 : -1e9, r > WORLD_RADIUS ? this.land.height(c.x, c.z) + 0.8 : -1e9);
   }
   private fitSun() {
     const t = this.controls.target, size = Math.min(WORLD_RADIUS + 4, Math.max(12, this.camera.position.distanceTo(t) * 0.75));
@@ -201,9 +210,9 @@ export class View {
     layer.attic.visible = !this.off;
     this.land.show(placeOf(world.doc), regionOf(world.doc));
     const news = world.takeNews();
-    for (const t of news.tiles) this.stoneTile(layer, t, world.meshes.get(t));
-    // The ground stays put under a pointer that is drawing. It settles when that lets go.
-    if (!this.steady() && this.ground.show(placeOf(world.doc), world.roofs())) { setRelief(this.ground); this.follow(); }
+    for (const t of news.tiles) { this.stoneTile(layer, t, world.meshes.get(t)); layer.rough.add(t); }
+    layer.world = world;
+    if (this.ground.show(placeOf(world.doc), world.roofs())) { setRelief(this.ground); this.land.edge(this.ground); this.uneven(layer); this.settle(); }
     if (news.roofs) layer.roofs.show(world.roofs());
     // Walls also hold back the light of lamps.
     if (news.things || (news.tiles.size && world.things().some((t) => t.kind === 'lamp'))) layer.things.show(world);
@@ -215,6 +224,32 @@ export class View {
     else for (const t of news.plants) layer.plants.ground(t, world);
     for (const t of news.ivy) layer.plants.climb(t, world.ivy.get(t));
     this.redraw();
+  }
+
+  /** The camera follows the ground once nobody is drawing any more: else the picture would move away under the pointer. */
+  settle() { if (!this.steady()) { this.follow(); this.dirty = true; } }
+  private was = new Float32Array(SIZE * SIZE);
+  /** Which tiles have stones on ground that changed? */
+  private uneven(layer: Layer) {
+    const { h } = this.ground, w = this.was;
+    for (let j = 0, k = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++, k++) if (h[k] !== w[k]) {
+      w[k] = h[k]; const x = i * STEP - REACHES, z = j * STEP - REACHES;
+      for (const a of [-1.5, 1.5]) for (const b of [-1.5, 1.5]) layer.rough.add(tileOf(x + a, z + b));
+    }
+  }
+  /** Make stones follow the ground where it bends, a few tiles at a time. */
+  private smooth(ms: number) {
+    const l = this.layer; if (!l?.rough.size || !l.world || this.steady()) return;
+    const t0 = performance.now(), at = (x: number, z: number) => this.ground.at(x, z);
+    for (const t of l.rough) {
+      if (performance.now() - t0 > ms) break;
+      l.rough.delete(t);
+      const m = l.world.meshes.get(t); if (!m) continue;
+      const b = bend(m.v, m.i, STRIDE, at), now = b ?? m;
+      if (!b && !l.bent.has(t)) continue;
+      if (b) l.bent.add(t); else l.bent.delete(t);
+      this.stoneTile(l, t, now as TileMesh); this.redraw();
+    }
   }
 
   private stoneTile({ group, stones }: Layer, t: number, m?: TileMesh) {
@@ -274,6 +309,7 @@ export class View {
     this.pass(Math.min(0.25, gone), now);
     if (growth.now.value < growth.until) { growth.now.value += step; this.dirty = true; }
     if (this.layer?.walkers.moving) { stroll.now += step; if (now - this.stepped > 30) { this.stepped = now; this.layer.walkers.step(); this.dirty = true; } }
+    this.smooth(8);
     if (!this.dirty) return;
     this.dirty = false;
     const t = performance.now();
@@ -295,8 +331,8 @@ export class View {
   /** Straight into the screen. */
   forward(): THREE.Vector3 { return this.camera.getWorldDirection(new THREE.Vector3()); }
   /** Where the pointer meets what is y above the ground. */
-  onPlane(clientX: number, clientY: number, y = 0): [number, number] | null {
-    const r = this.rayAt(clientX, clientY), t = this.ground.meet([r.origin.x, r.origin.y, r.origin.z], [r.direction.x, r.direction.y, r.direction.z], y);
+  onPlane(clientX: number, clientY: number, y = 0, ground = this.ground): [number, number] | null {
+    const r = this.rayAt(clientX, clientY), t = ground.meet([r.origin.x, r.origin.y, r.origin.z], [r.direction.x, r.direction.y, r.direction.z], y);
     return t !== null && t > 0 && t < 400 ? [r.origin.x + r.direction.x * t, r.origin.z + r.direction.z * t] : null;
   }
   /** Where a spot y above the ground shows. */
