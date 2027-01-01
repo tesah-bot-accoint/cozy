@@ -3,11 +3,11 @@ import { addLane, addOpening, addWall, emptyDoc, removeLane, removeOpening, remo
 import { findRoom } from '../core/openings.ts';
 import { strokeToPath } from '../core/stroke.ts';
 import { dragLane, laneAt, strokeToLane } from '../core/lanes.ts';
-import { addRow, addThing, ANIMALS, KINDS, moveThing, pickThing, removeThing } from '../core/things.ts';
+import { addRow, addThing, ANIMALS, KINDS, moveThing, pickThing, removeThing, THINGS } from '../core/things.ts';
 import { dragWall } from '../core/move.ts';
 import { WorldPool } from '../core/pool.ts';
 import { warmUp } from '../core/warmup.ts';
-import { COURSE_Y, HALF, WALL_HEIGHT } from '../core/constants.ts';
+import { COURSE_Y, HALF, WALL_HEIGHT, WORLD_RADIUS } from '../core/constants.ts';
 import type { View } from '../render/view.ts';
 import { join, trace, type Sample } from './sketch.ts';
 import { History } from './history.ts';
@@ -156,6 +156,11 @@ export class Editor {
     const o = this.view.camera.position, d = { x: x - o.x, y: y - o.y, z: z - o.z }, l = Math.hypot(d.x, d.y, d.z);
     return !this.view.lifted && (this.world.enclosed(x, z) || this.roofBetween(o, { x: d.x / l, y: d.y / l, z: d.z / l }, { x, y, z }));
   }
+  /** Where there is no room a thing steps aside. Would it be out of sight under or behind a roof there? */
+  private lost(doc: Doc, id: number): boolean {
+    const t = doc.things.find((q) => q.id === id);
+    return !!t && this.hidden(t.x, 0, t.z) && this.hidden(t.x, THINGS[t.kind].h * 0.8, t.z);
+  }
   private roofBetween(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, hit: { x: number; y: number; z: number }): boolean {
     if (this.view.lifted) return false;
     const far = Math.hypot(hit.x - o.x, hit.y - o.y, hit.z - o.z) - 0.05;
@@ -220,10 +225,11 @@ export class Editor {
     // Clicked on a wall: in front of that, not on the ground behind.
     const wall = this.pick(e.clientX, e.clientY), { direction: d } = this.view.rayAt(e.clientX, e.clientY), flat = Math.hypot(d.x, d.z) || 1;
     const p: Pt | null = wall ? [wall.x - (d.x / flat) * 0.25, wall.z - (d.z / flat) * 0.25] : this.view.onPlane(e.clientX, e.clientY);
-    if (!p) return;
+    if (!p || Math.hypot(...p) > WORLD_RADIUS + 1.6) { this.onNote('That is off the board.'); return; }
     if (this.behindRoof(e.clientX, e.clientY, { wall: 0, s: 0, x: p[0], y: wall?.y ?? 0, z: p[1] })) { this.onNote(ROOFED); return; }
     const next = addThing(this.doc, kind, p[0], p[1]);
-    if (next === this.doc) this.onNote(`There is no room for ${kind === 'flowers' ? kind : `a ${kind}`} here.`); else this.commit(next, t);
+    if (next !== this.doc && this.lost(next, next.things[next.things.length - 1].id)) this.onNote(ROOFED);
+    else if (next === this.doc) this.onNote(`There is no room for ${kind === 'flowers' ? kind : `a ${kind}`} here.`); else this.commit(next, t);
   }
 
   /** The road in front of the pointer, unless a roof hides it. */
@@ -271,6 +277,7 @@ export class Editor {
       const x = g.thing.x + g.last[0] - g.grab[0], z = g.thing.z + g.last[1] - g.grab[1];
       if (this.hidden(x, g.thing.y, z)) { g.roofed = true; return g.seen ?? g.base; }
       const next = moveThing(g.base, g.thing.id, x, z);
+      if (this.lost(next, g.thing.id)) { g.roofed = true; return g.seen ?? g.base; }
       return next === g.base ? g.seen ?? next : (g.seen = next);
     }
     if (this.tool === 'move' && g.lane) {

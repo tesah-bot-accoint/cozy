@@ -58,8 +58,13 @@ export function plan(seed: number, t: Thing, all: readonly Thing[], size: Sizes,
     if (ok(p, q)) { spots.push([p, q]); rests.push(2.2 + 5 * h(i * 4 + 2), 1.8 + 4 * h(i * 4 + 3)); }
   }
   // With no room to walk it stands along the nearest wall, if there is one: its nose would be in it otherwise.
-  let face = hash(t.id, 802) * 2 * Math.PI, least = (HALF + r) ** 2;
-  if (!spots.length) for (const s of walls) { const d = distSeg2(x, z, s.ax, s.az, s.bx, s.bz); if (d < least) { least = d; face = Math.atan2(s.bx - s.ax, s.bz - s.az); } }
+  let face = hash(t.id, 802) * 2 * Math.PI, most = -1;
+  const close = spots.length ? [] : walls.filter((s) => distSeg2(x, z, s.ax, s.az, s.bx, s.bz) < (HALF + r) ** 2);
+  // In a corner it looks out of it: whichever way along one of the walls leaves its nose the most room.
+  for (const { ax, az, bx, bz } of close) for (const way of [1, -1]) {
+    const l = (len(bx - ax, bz - az) || 1) * way, ux = (bx - ax) / l, uz = (bz - az) / l, space = Math.min(...close.map((s) => apart2(x, z, x + ux * r, z + uz * r, s)));
+    if (space > most + 1e-6) { most = space; face = Math.atan2(ux, uz); }
+  }
   return { home: [x, z], spots, rests, face };
 }
 
