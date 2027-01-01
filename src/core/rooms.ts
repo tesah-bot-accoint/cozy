@@ -35,7 +35,7 @@ interface Nook { spots: [number, number][]; room: Room }
 interface Scan {
   /** The free ground there and the holes in it. */ rings: number[][]; box: Box;
   /** The walls in view, and whether they close that ground in. */ segs: SegLike[]; shut: boolean; /** Just the walls around that ground. */ walls: SegLike[];
-  /** The rooms in view, and a spot in the open that can be reached. While these stay, so does the rest. */ by: string; /** What can be seen of those rooms' outlines. */ sides: string; out: [number, number] | null;
+  /** The rooms in view, and a spot in the open that can be reached. While these stay, so does the rest. */ by: string; /** What can be seen of those rooms' outlines. */ sides: string; /** The outlines of the rooms that touch it. */ rooms: number[][]; out: [number, number] | null;
   /** Whether spots are in it, by x and then z. */ told?: Map<number, Map<number, boolean>>;
   room?: Room | null; /** Whether there is any floor in it. */ floor?: boolean; at: [number, number];
 }
@@ -80,6 +80,11 @@ function slim(segs: SegLike[], x0: number, z0: number, shut: (k: number) => bool
     }
   }
   return out;
+}
+/** Does the outline g come this close to f? */
+function touch(f: number[], g: number[], far: number): boolean {
+  for (let i = 0; i < g.length; i += 2) { const j = (i + 2) % g.length; if (apart(f, { ax: g[i], az: g[i + 1], bx: g[j], bz: g[j + 1] } as SegLike) < far) return true; }
+  return false;
 }
 /** The same ring, starting from its first corner in reading order, wherever it was found. */
 function first(f: number[]): number[] {
@@ -452,19 +457,19 @@ export class Rooms {
       if ((!changed.some((s) => distSeg2(x, z, s.ax, s.az, s.bx, s.bz) < 2 * (R + thick) ** 2) || same(old, view(R)))) {
         const now = beside(R), by = `${R}|${now.map((r) => r.id).join()}`;
         // Rooms may have changed far away from here.
-        if (old.by === by || old.sides === sidesIn(now, R)) { old.by = by; seen.set(id, old); return old; }
+        if (old.by === by || old.sides === sidesIn(now, R) && old.rooms.every((f) => now.some((r) => r.outline.length === f.length && f.every((v, i) => v === r.outline[i])))) { old.by = by; seen.set(id, old); return old; }
       }
     }
     const see = function* (R: number): Generator<void, [Scan, boolean]> {
       const x0 = x - R, x1 = x + R, z0 = z - R, z1 = z + R, segs = view(R), by = beside(R);
-      const now: Scan = { at: [x, z], rings: [], box: boxOf([]), segs, shut: false, walls: [], by: `${R}|${by.map((r) => r.id).join()}`, sides: sidesIn(by, R), out: null };
+      const now: Scan = { at: [x, z], rings: [], box: boxOf([]), segs, shut: false, walls: [], by: `${R}|${by.map((r) => r.id).join()}`, sides: sidesIn(by, R), rooms: [], out: null };
       // What is left of the square around the spot.
-      const look = (walls: SegLike[]) => {
-        const solid = boolean(ctUnion, buffer(chain(walls), thick, thick === THIN ? 0.002 : 0.02), by.map((r) => toPath(r.outline)));
+      const look = (walls: SegLike[], rooms: number[][]) => {
+        const solid = boolean(ctUnion, buffer(chain(walls), thick, thick === THIN ? 0.002 : 0.02), rooms.map((f) => toPath(f)));
         const free = boolean(ctDifference, [toPath([x0, z0, x1, z0, x1, z1, x0, z1])], solid), p = ringAround(free, 1, 0, x, z);
         return p ? [first(fromPath(p)), ...free.filter((q) => area(q) < 0 && inPath(p, q[0].X / SCALE, q[0].Y / SCALE)).map(fromPath)] : [];
       };
-      now.rings = look(segs);
+      now.rings = look(segs, by.map((r) => r.outline));
       yield;
       let done = true;
       if (now.rings.length) {
@@ -474,10 +479,11 @@ export class Rooms {
           for (let u = b.x0 + CELL / 2; !now.out && u < b.x1; u += CELL) for (let v = b.z0 + CELL / 2; v < b.z1; v += CELL) if (outside(u, v) && inScan(now, u, v)) { now.out = [u, v]; break; }
           done = !!now.out || R > 30;
         } else {
-          // Work it out again from only the walls that touch it, so that others make no difference at all.
+          // Work it out again from only the walls and rooms that touch it, so that others make no difference at all: even far corners can nudge how the near ones round.
           now.shut = true;
           now.walls = segs.filter((s) => now.rings.some((f) => apart(f, s) <= thick + 0.05));
-          now.rings = look(now.walls); now.box = boxOf(now.rings[0] ?? []);
+          now.rooms = by.filter((r) => meets(boxOf(r.outline), b, 0.05) && now.rings.some((f) => touch(f, r.outline, 0.05))).map((r) => r.outline).sort((p, q) => p.length - q.length || p[0] - q[0] || p[1] - q[1]);
+          now.rings = look(now.walls, now.rooms); now.box = boxOf(now.rings[0] ?? []);
         }
       }
       return [now, done];
@@ -541,7 +547,6 @@ export class Rooms {
       }
     }
     // Those that touch a room, those that touch these, and so on. A strip between two loops goes all the way round: the room is in its hole.
-    const touch = (f: number[], g: number[], far: number) => { for (let i = 0; i < g.length; i += 2) { const j = (i + 2) % g.length; if (apart(f, { ax: g[i], az: g[i + 1], bx: g[j], bz: g[j + 1] } as SegLike) < far) return true; } return false; };
     let left = found.filter((s) => s.shut), next = left.filter((s) => (s.floor ??= buffer(chain(s.walls), HALF, 0.01).some((p) => area(p) < -MIN_AREA && inScan(s, p[0].X / SCALE, p[0].Y / SCALE))) || rooms.some((r, k) => meets(boxes[k], s.box, 0.02) && s.rings.some((f) => touch(f, r.outline, 0.02))));
     const out: Room[] = [];
     while (next.length) {

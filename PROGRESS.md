@@ -4,11 +4,11 @@ Read this first, then continue from the first feature that is not DONE.
 
 | # | Feature | Status | Rounds | Tests |
 |---|---------|--------|--------|-------|
-| 1 | Walls | BLOCKED on speed only (see Open issue); review 26 found bent walls when drawing from a wall, fixed, in review 27 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
-| 2 | Roofs | reviews 25 and 26 found loops pulled open and a panel across a notch, fixed, in review 27 | 14 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
-| 3 | Windows and doors | DONE (review 25 found clicks near corners adding a second door, fixed; nothing found in review 26) | 4 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
-| 4 | Plants | DONE (nothing found in reviews 12 to 26) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
-| 5 | Save and undo | DONE (nothing found in reviews 22 to 26; minus zero fixed) | 5 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
+| 1 | Walls | BLOCKED on speed only (see Open issue); nothing else found in review 27 | over 10 | `tests/walls.test.ts`, `tests/walls.breaker.test.ts`, `tests/walls.perf.test.ts`, `e2e/walls.spec.ts` |
+| 2 | Roofs | review 27 found a room opened by moving the wall behind it, fixed, in review 28 | 15 | `tests/roofs.test.ts`, `tests/roofs.breaker.test.ts`, `e2e/roofs.spec.ts` |
+| 3 | Windows and doors | DONE (review 25 found clicks near corners adding a second door, fixed; nothing found in reviews 26 and 27) | 4 | `tests/openings.test.ts`, `tests/walls.perf.test.ts`, `e2e/openings.spec.ts` |
+| 4 | Plants | DONE (nothing found in reviews 12 to 27) | 3 | `tests/plants.test.ts`, `e2e/plants.spec.ts` |
+| 5 | Save and undo | review 27 found a roof that differed after reloading, fixed, in review 28 | 6 | `tests/save.test.ts`, `tests/merge.test.ts`, `e2e/save.spec.ts` |
 
 Commands: `npm run dev`, `npm run build`, `npm test` (unit then browser). `node scripts/profile.ts` times heavy edits.
 
@@ -215,11 +215,18 @@ Stones, openings, plants, saving and undo: nothing found. Now in `tests/app20.br
 - Not fixed, cosmetic and rare: bare patches of 0.1 to 0.2 m2 near ridges where shapes overlap (about 1 roof in 1,000); once, a loose scrap of roof of 0.07 m2 at a free wall end.
 - Speed: moving walls in very dense towns, see Open issue 3. The main 200-wall test missed once (16.1 ms) in a full run, then passed 6 of 6, as did the version before.
 
+### Whole-app review (twenty-seventh review)
+Stones, openings and plants: nothing found. Now in `tests/app21.breaker.test.ts`, seen to fail first:
+- Moving a garden wall that starts where a house wall ends, on the other side of a third wall, pulled the house wall off it (161 of 409 hand-drawn tries), and the roof could go (48 of 409). Now an end that stands against a third wall stays with that one: 0 of 409. Fixed.
+- A roof could differ between a scene built live and the same scene reloaded (1 in some 1,400 drawings): a corner 0.02 mm off, which grew to 10 cm in a big building. Slivers between walls were worked out together with all rooms nearby, and even far corners nudge how the near ones round. Now only what touches a sliver counts, and walls are always taken in the same order. My first guess, the order alone, was wrong. 1,134 random edits equal a fresh build. Fixed.
+- Speed in crowded scenes (200 walls within 14 m: up to 51.5 ms; moving the edge of a grid of 20 crossing walls: 58 ms), see Open issue.
+- Left as they are: a stroke let go 5 to 10 px above a wall's top edge, seen from low down, goes on to the ground far behind it (2 of 1,230); mottled stones where the sun grazes them.
+
 ## Test that seems wrong (left for you)
 `e2e/save.spec.ts`, "a wall being drawn in one window survives an edit that arrives from another": fails. I wrote it in round 19 with a wrong count. While the mouse is down it expects the wall being drawn to be counted already, but a wall only enters the scene when the mouse is released. So it can only pass if the app counts unfinished walls. By your rule I left it as it is. "a drag under way goes on when an edit arrives from another window" checks the same thing with the right count, and passes. If you agree, the first one can be deleted.
 
 ## Next
-Review 27, fix what it finds, then the fresh-copy check twice in a row.
+Review 28, fix what it finds, then the fresh-copy check twice in a row.
 
 ## Open issue
 BLOCKED: "with 200 wall sections, an edit takes under 16 ms of code time" holds for ordinary edits on ordinary boards, not for all edits:
@@ -260,3 +267,4 @@ Timings on the test machine vary by up to 2x from moment to moment, so other spe
 - If the same wall is changed in two tabs at the same moment, one of the two changes wins; if one tab erases it, it stays gone.
 - Clicking the spot near a corner that made a door or window takes that one away again, even if it stands beside the click.
 - A stroke from or to a wall counts as drawn at the height where the pointer touches that wall; between corners it is on the ground.
+- A wall end that stands against one wall and happens to touch the end of another belongs to the first.

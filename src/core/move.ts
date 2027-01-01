@@ -105,6 +105,18 @@ function touch(o: Wall, end: number, by: Wall): Touch | null {
   return lean();
 }
 
+/** Is this spot on the wall well away from its free ends? */
+const midway = (w: Wall, s: number) => w.closed || Math.min(s, pathLength(w.pts) - s) > 0.3;
+/**
+ * Does this end, which touches the wall `by`, really stand against a third wall? So it is where a garden wall
+ * starts opposite a partition: moving the one is no reason to pull the other off the house. If that third wall moves, it takes the end along itself.
+ */
+function restsElsewhere(doc: Doc, o: Wall, end: number, by: Wall, t: Touch): boolean {
+  const p = o.pts[end], firm = t.tail > JOINED || len(t.x - p[0], t.z - p[1]) <= JOINED;
+  if (firm && midway(by, t.s)) return false;
+  return doc.walls.some((q) => { if (q === o || q === by || !close(o, q)) return false; const r = touch(o, end, q); return !!r && r.tail <= TAIL && midway(q, r.s); });
+}
+
 /** How far the spot at arc length s has moved, given the wall's new points. */
 function shift(w: Wall, to: Pt[], s: number): Pt {
   const n = w.pts.length;
@@ -230,7 +242,7 @@ export function dragWall(doc: Doc, id: number, s: number, dx: number, dz: number
           const l = len(u, v), k = l ? Math.max(0, 1 - Math.min(GIVE, t.tail / 2) / l) : 0;
           u *= k; v *= k;
         }
-        if (len(u, v) < 5e-4) continue;
+        if (len(u, v) < 5e-4 || restsElsewhere(doc, o, end, by, t)) continue;
         done.add(`${o.id}:${end}`); hit = true;
         e ??= o.pts.map((p) => [p[0], p[1]] as Pt);
         // The rest of a curved neighbour eases towards its moved end.
