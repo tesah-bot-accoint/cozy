@@ -146,8 +146,8 @@ export class Editor {
   choose(kind: ThingKind, form: number) {
     this.forms[kind] = form; if ((ANIMALS as string[]).includes(kind)) this.animal = kind;
     // Another tab may have chosen other things in the meantime.
-    let kept: { forms?: object } = {}; try { kept = JSON.parse(localStorage.getItem(CHOSEN) ?? '{}') ?? {}; } catch { /* Start anew. */ }
-    try { localStorage.setItem(CHOSEN, JSON.stringify({ forms: { ...kept.forms, [kind]: form }, animal: this.animal })); } catch { /* Not kept. */ }
+    let kept: { forms?: object; animal?: string } = {}; try { kept = JSON.parse(localStorage.getItem(CHOSEN) ?? '{}') ?? {}; } catch { /* Start anew. */ }
+    try { localStorage.setItem(CHOSEN, JSON.stringify({ forms: { ...kept.forms, [kind]: form }, animal: (ANIMALS as string[]).includes(kind) ? kind : kept.animal })); } catch { /* Not kept. */ }
     this.setTool(kind);
   }
   /** What was chosen last time. */

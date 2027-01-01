@@ -63,8 +63,8 @@ test('the map has the keyboard to itself, and a key held down chooses only once'
 });
 test('two windows remember what was chosen in either', async ({ page, context }) => {
   await open(page); const other = await context.newPage(); await open(other);
-  await page.click('#tool-tree'); await page.click('#choices [data-form="6"]'); await other.click('#tool-bush'); await other.click('#choices [data-form="2"]');
-  await page.reload(); await page.waitForFunction(() => !!window.cozy); expect(await page.evaluate(() => [window.cozy.editor.forms.tree, window.cozy.editor.forms.bush])).toEqual([6, 2]);
+  await page.click('#tool-tree'); await page.click('#choices [data-form="6"]'); await page.click('#tool-animal'); await page.click('#choices [data-kind="sheep"][data-form="2"]'); await other.click('#tool-bush'); await other.click('#choices [data-form="2"]');
+  await page.reload(); await page.waitForFunction(() => !!window.cozy); expect(await page.evaluate(() => [window.cozy.editor.forms.tree, window.cozy.editor.forms.bush])).toEqual([6, 2]); await page.click('#tool-animal'); await expect(page.locator('#tool-animal')).toHaveText('Sheep');
 });
 test('every grown-up stands beside the child of the same looks', async ({ page }) => {
   for (const [width, height] of [[1280, 720], [800, 560], [667, 375], [360, 640]]) {
