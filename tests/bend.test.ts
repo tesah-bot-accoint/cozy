@@ -5,6 +5,7 @@ import { BOARD, Ground, natural } from '../src/core/ground.ts';
 import { spotIn } from '../src/core/land.ts';
 import { STRIDE } from '../src/core/stones.ts';
 import { World } from '../src/core/world.ts';
+import { mulberry } from './helpers.ts';
 
 const box = (x: number, z: number, w: number, d: number): Pt[] => [[x, z], [x + w, z], [x + w, z + d], [x, z + d]];
 /** Two houses on a mountainside with a wall between them, on the bank. */
@@ -21,6 +22,17 @@ describe('stones on ground that bends', () => {
     }
     expect(before).toBeGreaterThan(0.03); expect(after).toBeLessThanOrEqual(CLOSE + 1e-6);
   });
+  // Found in the forty-seventh review: an ordinary wall near a house froze the page.
+  it('need little work wherever a wall and a house stand', () => {
+    const place = spotIn('mountains'), g = new Ground(), slow: string[] = [], rnd = mulberry(47);
+    const scenes: [Pt[], Pt[]][] = [[box(-5.4, 9.1, 6, 5), [[-5.8, 17], [-14.2, 18.2]]], [box(-5, -18.6, 6, 5), [[0.8, -20.9], [9.5, -22.3]]], [box(-5.1, 8.7, 6, 5), [[-6.9, 15.4], [-14, 8.1]]], [box(-5.1, -7.5, 6, 5), [[-0.2, -10.1], [8.3, -11.6]]]];
+    for (let i = 0; i < 120; i++) { const x = -20 + rnd() * 35, z = -20 + rnd() * 35, a = rnd() * 6.28, l = 5 + rnd() * 8, cx = x + 3 + 6 * Math.cos(a * 7), cz = z + 3 + 6 * Math.sin(a * 7); scenes.push([box(x, z, 6, 5), [[cx, cz], [cx + l * Math.cos(a), cz + l * Math.sin(a)]]]); }
+    for (const [house, wall] of scenes) {
+      const w = new World(); w.setDoc(addWall(addWall({ ...emptyDoc(7), place }, house, true), wall, false)); g.show(place, w.roofs());
+      for (const [t, m] of w.meshes) { let looks = 0; try { bend(m.v, m.i, STRIDE, (x, z) => { if (++looks > 200_000) throw new Error('enough'); return g.at(x, z); }); } catch { slow.push(`${house[0]} ${wall}: tile ${t}`); } }
+    }
+    expect(slow).toEqual([]);
+  }, 60_000);
   it('are left as they are on level ground', () => { for (const m of bank().w.meshes.values()) expect(bend(m.v, m.i, STRIDE, () => 3)).toBeNull(); });
 });
 describe('the ground seen from outside', () => {

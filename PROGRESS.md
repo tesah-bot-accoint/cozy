@@ -18,7 +18,7 @@ Read this first, then continue from the first feature that is not DONE.
 | 12 | Sunrise and sunset (asked for) | DONE | 6 | `tests/daytime.test.ts`, `e2e/daytime.spec.ts` |
 | 13 | Landscapes and map (asked for) | DONE | 3 | `tests/land.test.ts`, `e2e/land.spec.ts` |
 | 14 | Choosing from pictures, and Tips on and off (asked for) | DONE | 4 | `tests/choices.test.ts`, `e2e/choices.spec.ts` |
-| 15 | Hills and hollows to build on (asked for) | review 46's findings fixed, in review 47 | 2 | `tests/ground.test.ts`, `e2e/hills.spec.ts` |
+| 15 | Hills and hollows to build on (asked for) | review 47's findings fixed, in review 48 | 3 | `tests/ground.test.ts`, `tests/bend.test.ts`, `e2e/hills.spec.ts`, `e2e/breaker46.spec.ts`, `e2e/breaker47.spec.ts` |
 | 16 | A much larger area to build in (asked for) | planned | 0 | |
 | 17 | Second storeys, and more (asked for) | planned | 0 | |
 
@@ -322,6 +322,8 @@ The longer bar lay over the top buttons on a low sideways phone: two columns the
 ### Known gaps closed
 The Lift roofs button takes all roofs off for a look and for building inside. From a low camera, ends that look joined now are joined (`low-camera.test.ts`). Joints no longer break into dots and stones no longer look mottled from afar.
 Lift roofs first stood in the bottom bar; that covered ground to build on and a wall test failed, so it moved to the top bar.
+
+Review 47 of the hills: a garden wall near a house in the mountains could freeze the page for 20 to 80 s, and again on every reload. Fitting stones to the ground split only bent sides, which can make ever thinner slivers along a straight side, without end. Tried: always the longest side (ends, but too many triangles), then a bent side if it is almost the longest (still endless in some villages). Now a bent side for the first six generations and the longest side after that, which always ends. 916 random villages: none endless, about 30 ms for a whole village. Also: after undo the land outside the board could be half a millimetre off; it now compares the heights themselves.
 
 ## Tests that were wrong (corrected because you asked)
 `tests/app23.breaker.test.ts`, "a shallow lean-to comes along when the house wall it stands against moves" wanted exactly two rooms every time. Pushed 0.8 m out, the house wall pinches a shallow lean-to into pockets or passes over it, and the flattest ones have slivers at their ends from the start. It still wants exactly two rooms wherever there is room, and now also that the ground in between is indoors. With the old fault put back it fails.
